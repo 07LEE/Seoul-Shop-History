@@ -1,19 +1,25 @@
 from contextlib import asynccontextmanager
 from datetime import date
+from typing import Any
 
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from app import services
 from app.config import settings
 from app.db import engine
+from app.mcp_server import mcp
 from app.schema import create_tables
+
+mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     with engine.begin() as conn:
         create_tables(conn)
-    yield
+    async with mcp.session_manager.run():
+        yield
 
 
 app = FastAPI(title="골목 흥망사", lifespan=lifespan)
@@ -32,42 +38,15 @@ def config() -> dict[str, str]:
 
 
 @app.get("/api/shops/period")
-def shop_period() -> dict[str, date | int | None]:
-    with engine.connect() as conn:
-        row = conn.execute(
-            text("SELECT min(opened_on), max(greatest(opened_on, closed_on)), count(*) FROM shop")
-        ).one()
-    return {"start": row[0], "end": row[1], "total": row[2]}
-
-
-SHOPS_AT = text(
-    """
-    SELECT json_build_object(
-        'type', 'FeatureCollection',
-        'features', coalesce(json_agg(json_build_object(
-            'type', 'Feature',
-            'geometry', ST_AsGeoJSON(geom)::json,
-            'properties', json_build_object(
-                'id', service || ':' || mgtno,
-                'name', name,
-                'uptae', uptae,
-                'status', status,
-                'opened_on', opened_on,
-                'closed_on', closed_on,
-                'address', coalesce(road_addr, jibun_addr)
-            )
-        )), '[]'::json)
-    )
-    FROM shop
-    WHERE geom IS NOT NULL
-      AND opened_on <= :at
-      AND (closed_on IS NULL OR closed_on > :at)
-    """
-)
+def shop_period() -> dict[str, Any]:
+    return services.shop_period()
 
 
 @app.get("/api/shops")
-def shops_at(at: date) -> dict:
+def shops_at(at: date) -> dict[str, Any]:
     """Return shops open on the date `at` as GeoJSON."""
-    with engine.connect() as conn:
-        return conn.execute(SHOPS_AT, {"at": at}).scalar_one()
+    return services.shops_at(at)
+
+
+# Of the requests not matched by an API route, the MCP server takes /mcp.
+app.mount("/", mcp_app)
