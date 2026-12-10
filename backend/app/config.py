@@ -3,6 +3,20 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     database_url: str
+    map_style_url: str
+
+
+class CollectSettings(BaseSettings):
+    seoul_api_url: str
+    seoul_api_key: str
+    seoul_api_page_size: int
+    seoul_api_max_rows: int | None = None
+    license_services: str
+    source_srid: int
+
+    @property
+    def services(self) -> list[str]:
+        return [s.strip() for s in self.license_services.split(",") if s.strip()]
 
 
 settings = Settings()
