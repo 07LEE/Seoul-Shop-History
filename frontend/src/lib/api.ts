@@ -58,7 +58,37 @@ export type DistrictTrend = {
   district: DistrictProps & { dong: string; area_m2: string }
   trend: (DistrictMetric & { year: number })[]
   seoul: (DistrictMetric & { year: number })[]
-  mix: { year: number; base_year: number; groups: { grp: string; now: number; before: number }[] }
+  mix: {
+    year: number
+    base_year: number
+    groups: GroupShift[]
+    unclassified: { group: string; before: number; now: number; of_all_before_pct: number; of_all_now_pct: number; note: string }
+  }
+}
+
+export type GroupShift = {
+  group: string
+  before: number
+  now: number
+  change: number
+  share_before_pct: number
+  share_now_pct: number
+  seoul_share_now_pct: number | null
+}
+
+export type RankedDistrict = { trdar_cd: string; name: string; gu: string; value: number }
+
+export type DistrictRanking = { top: RankedDistrict[]; bottom: RankedDistrict[] }
+
+type RankingResponse = { metric: string; top: Record<string, string | number>[]; bottom: Record<string, string | number>[] }
+
+export async function fetchDistrictRanking(year: number, grp: string, metric: string, limit: number, signal?: AbortSignal) {
+  const q = `year=${year}&grp=${encodeURIComponent(grp)}&metric=${metric}&limit=${limit}`
+  const res = await getJson<RankingResponse>(`/api/districts/ranking?${q}`, signal)
+  const pick = (r: Record<string, string | number>): RankedDistrict => ({
+    trdar_cd: String(r.trdar_cd), name: String(r.name), gu: String(r.gu), value: Number(r[res.metric]),
+  })
+  return { top: res.top.map(pick), bottom: res.bottom.map(pick) } satisfies DistrictRanking
 }
 
 export const fetchConfig = () => getJson<AppConfig>('/api/config')

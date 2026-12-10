@@ -9,7 +9,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from app import services
+from app.services import districts, shops
 from app.config import settings
 
 mcp = MCPServer(
@@ -28,7 +28,7 @@ mcp = MCPServer(
 @mcp.tool()
 def data_period() -> dict[str, Any]:
     """Period covered by the collected data (earliest license date, latest date) and the number of shops."""
-    return services.shop_period()
+    return shops.shop_period()
 
 
 @mcp.tool()
@@ -37,7 +37,7 @@ def place_history(address: str, limit: int = 50) -> list[dict[str, Any]]:
 
     address examples: '용산동2가 45-9', '양재대로115길 45'
     """
-    return services.place_history(address, limit)
+    return shops.place_history(address, limit)
 
 
 @mcp.tool()
@@ -46,19 +46,19 @@ def neighborhood_trend(area: str, start_year: int | None = None, end_year: int |
 
     area examples: '연남동', '고척동'. Leave the years empty for the whole period.
     """
-    return services.neighborhood_trend(area, start_year, end_year)
+    return shops.neighborhood_trend(area, start_year, end_year)
 
 
 @mcp.tool()
 def compare_neighborhoods(areas: list[str]) -> list[dict[str, Any]]:
     """Compare two or three neighborhoods: total shops, open, closed, and average lifetime (years) of closed shops."""
-    return [services.area_summary(a) for a in areas]
+    return [shops.area_summary(a) for a in areas]
 
 
 @mcp.tool()
 def shops_open_at(at: date) -> list[dict[str, Any]]:
     """Shops that were open on the given date (YYYY-MM-DD)."""
-    features = services.shops_at(at)["features"]
+    features = shops.shops_at(at)["features"]
     return [{**f["properties"], "lon": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1]} for f in features]
 
 
@@ -68,7 +68,7 @@ def find_districts(query: str, limit: int = 20) -> list[dict[str, Any]]:
 
     query examples: '연남동', '가로수길', '마포구', '강남역'
     """
-    return services.find_districts(query, limit)
+    return districts.find_districts(query, limit)
 
 
 @mcp.tool()
@@ -82,7 +82,20 @@ def district_trend(
     district: district code or name (partial match). group: business group, '전체' for all.
     Leave the years empty for the last ten full years.
     """
-    return services.district_flow(district, group, start_year, end_year, settings.mix_compare_years)
+    return districts.district_flow(district, group, start_year, end_year, settings.mix_compare_years, settings.rate_min_base)
+
+
+@mcp.tool()
+def district_ranking(
+    metric: str = "net", year: int | None = None, group: str = "전체", gu: str | None = None, limit: int = 10
+) -> dict[str, Any]:
+    """Districts with the highest and lowest value of one metric in one year. This is the ranking the map shows.
+
+    metric: net, opened, closed, open_end, open_rate, close_rate, avg_age_open, avg_life_closed.
+    Rates and ages are left out for districts with few businesses at the start of the year.
+    Leave the year empty for the last full year. gu: limit to one gu such as '마포구'.
+    """
+    return districts.district_ranking(year, group, metric, limit, settings.rate_min_base, gu)
 
 
 @mcp.tool()
@@ -100,8 +113,8 @@ def rising_districts(
     gu: limit to one gu such as '마포구'. group: business group, '전체' for all.
     Leave the years empty for the last ten full years.
     """
-    return services.rising_districts(
-        group, start_year, end_year, gu, by, limit, settings.mix_compare_years, settings.rank_min_base
+    return districts.rising_districts(
+        group, start_year, end_year, gu, by, limit, settings.mix_compare_years, settings.rate_min_base
     )
 
 
@@ -113,7 +126,7 @@ def uptae_shift(district: str, start_year: int | None = None, end_year: int | No
 
     Leave the years empty for the last ten full years.
     """
-    return services.uptae_shift(district, start_year, end_year, settings.mix_compare_years)
+    return districts.uptae_shift(district, start_year, end_year, settings.mix_compare_years)
 
 
 if __name__ == "__main__":

@@ -83,24 +83,29 @@ export function DistrictPanel({ trdarCd, year, grp, startYear, showShops, shopCo
         {data && data.mix.groups.length > 0 && (
           <div>
             <p className="text-muted-foreground mb-1 text-xs">
-              업종 구성 ({data.mix.base_year}년 → {data.mix.year}년 말 영업 중)
+              업종 구성 비중 ({data.mix.base_year}년 → {data.mix.year}년 말 영업 중, 기타 제외)
             </p>
             <ul className="flex flex-col gap-0.5">
-              {data.mix.groups.filter((g) => g.now > 0 || g.before > 0).slice(0, 8).map((g) => {
-                const diff = g.now - g.before
+              {[...data.mix.groups].filter((g) => g.now > 0 || g.before > 0).sort((a, b) => b.share_now_pct - a.share_now_pct).slice(0, 8).map((g) => {
+                const diff = g.share_now_pct - g.share_before_pct
                 return (
-                  <li key={g.grp} className="flex justify-between">
-                    <span>{g.grp}</span>
-                    <span>
-                      {g.before} → {g.now}{' '}
+                  <li key={g.group} className="flex justify-between gap-2">
+                    <span>{g.group}</span>
+                    <span className="text-right">
+                      {g.share_before_pct}% → {g.share_now_pct}%{' '}
                       <span className={diff > 0 ? 'text-orange-600' : diff < 0 ? 'text-blue-600' : 'text-muted-foreground'}>
-                        ({diff > 0 ? '+' : ''}{diff})
+                        ({g.before} → {g.now}곳)
                       </span>
                     </span>
                   </li>
                 )
               })}
             </ul>
+            <p className="text-muted-foreground mt-1 text-xs" title={data.mix.unclassified.note}>
+              업태를 기타로 신고한 곳 {data.mix.unclassified.before} → {data.mix.unclassified.now}곳
+              (전체의 {data.mix.unclassified.of_all_before_pct}% → {data.mix.unclassified.of_all_now_pct}%).
+              기타로 신고하는 비율이 해마다 늘어 비중에서 뺌.
+            </p>
           </div>
         )}
 

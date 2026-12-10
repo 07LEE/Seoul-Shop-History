@@ -6,8 +6,6 @@ type NumericMetric = {
   key: Exclude<MetricKey, 'stage'>
   label: string
   kind: 'diverging' | 'sequential'
-  // Districts with small counts have very noisy rates, so leave them uncolored.
-  minBase?: number
   format: (v: number) => string
   description: string
 }
@@ -23,10 +21,10 @@ const years = (v: number) => `${v.toFixed(1)}년`
 
 export const METRICS: Metric[] = [
   { key: 'net', label: '순증감', kind: 'diverging', format: signed, description: '그해 개업 − 폐업' },
-  { key: 'close_rate', label: '폐업률', kind: 'sequential', minBase: 10, format: pct, description: '기초 영업 수 대비 그해 폐업' },
-  { key: 'open_rate', label: '개업률', kind: 'sequential', minBase: 10, format: pct, description: '기초 영업 수 대비 그해 개업' },
+  { key: 'close_rate', label: '폐업률', kind: 'sequential', format: pct, description: '기초 영업 수 대비 그해 폐업' },
+  { key: 'open_rate', label: '개업률', kind: 'sequential', format: pct, description: '기초 영업 수 대비 그해 개업' },
   { key: 'open_end', label: '영업 중 가게', kind: 'sequential', format: count, description: '그해 말 영업 중인 가게 수' },
-  { key: 'avg_age_open', label: '평균 영업 나이', kind: 'sequential', minBase: 10, format: years, description: '그해 말 영업 중인 가게가 문을 연 지 평균 몇 년' },
+  { key: 'avg_age_open', label: '평균 영업 나이', kind: 'sequential', format: years, description: '그해 말 영업 중인 가게가 문을 연 지 평균 몇 년' },
   { key: 'stage', label: '상권 단계', kind: 'category', description: '영업 나이와 폐업 가게 영업 기간을 서울 평균과 비교' },
 ]
 
@@ -40,8 +38,8 @@ export const STAGE_COLORS: Record<string, string> = {
 export const DIVERGING = ['#1864ab', '#74c0fc', '#f1f3f5', '#ffa94d', '#d9480f']
 export const SEQUENTIAL = ['#fff4e6', '#ffd8a8', '#ffa94d', '#f76707', '#c2255c']
 
+// The API already leaves rates and ages empty for districts with too few businesses.
 export function metricValue(m: NumericMetric, row: DistrictMetric): number | null {
-  if (m.minBase !== undefined && row.open_start < m.minBase) return null
   const v = row[m.key]
   return v === null || v === undefined ? null : v
 }

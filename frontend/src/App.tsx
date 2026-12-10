@@ -15,11 +15,13 @@ import {
   fetchDistrictGeo,
   fetchRegionGeo,
   fetchDistrictMetrics,
+  fetchDistrictRanking,
   fetchDistrictShops,
   type AppConfig,
   type RegionGeo,
   type DistrictCollection,
   type DistrictMetric,
+  type DistrictRanking,
   type DistrictProps,
   type ShopCollection,
   type ShopProps,
@@ -27,6 +29,7 @@ import {
 import { DIVERGING, METRICS, SEQUENTIAL, STAGE_COLORS, colorStops, metricValue, type MetricKey } from '@/lib/metrics'
 
 const PLAY_INTERVAL_MS = 900
+const RANKING_SIZE = 5
 const NONE = 'rgba(0,0,0,0)'
 
 export default function App() {
@@ -37,6 +40,7 @@ export default function App() {
   const [grp, setGrp] = useState('전체')
   const [metricKey, setMetricKey] = useState<MetricKey>('net')
   const [rows, setRows] = useState<DistrictMetric[]>([])
+  const [ranking, setRanking] = useState<DistrictRanking | null>(null)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState<DistrictProps | null>(null)
   const [showShops, setShowShops] = useState(false)
@@ -63,6 +67,15 @@ export default function App() {
       .catch((e: Error) => e.name !== 'AbortError' && setError(e.message))
     return () => ctrl.abort()
   }, [year, grp])
+
+  useEffect(() => {
+    if (year === null || metricKey === 'stage') return
+    const ctrl = new AbortController()
+    fetchDistrictRanking(year, grp, metricKey, RANKING_SIZE, ctrl.signal)
+      .then(setRanking)
+      .catch((e: Error) => e.name !== 'AbortError' && setError(e.message))
+    return () => ctrl.abort()
+  }, [year, grp, metricKey])
 
   // Playback: advance one year at a time and stop at the last year.
   useEffect(() => {
@@ -96,13 +109,13 @@ export default function App() {
     return map
   }, [districts])
 
-  const { states, fillColor, legend, ranking } = useMemo(() => {
+  const { states, fillColor, legend } = useMemo(() => {
     if (metric.kind === 'category') {
       const states: DistrictState[] = rows.map((r) => ({ id: Number(r.trdar_cd), stage: r.stage }))
       const match = ['match', ['coalesce', ['feature-state', 'stage'], ''],
         ...Object.entries(STAGE_COLORS).flat(), NONE] as unknown as ExpressionSpecification
       const counts = Object.keys(STAGE_COLORS).map((s) => ({ label: s, color: STAGE_COLORS[s], n: rows.filter((r) => r.stage === s).length }))
-      return { states, fillColor: match, legend: { type: 'category' as const, counts }, ranking: null }
+      return { states, fillColor: match, legend: { type: 'category' as const, counts } }
     }
     const valued = rows.map((r) => ({ r, v: metricValue(metric, r) })).filter((x): x is { r: DistrictMetric; v: number } => x.v !== null)
     const states: DistrictState[] = rows.map((r) => ({ id: Number(r.trdar_cd), value: metricValue(metric, r) }))
@@ -110,13 +123,7 @@ export default function App() {
     const colors = metric.kind === 'diverging' ? DIVERGING : SEQUENTIAL
     const fill = ['case', ['==', ['feature-state', 'value'], null], NONE,
       ['interpolate', ['linear'], ['feature-state', 'value'], ...stops.flatMap((s, i) => [s, colors[i]])]] as unknown as ExpressionSpecification
-    const sorted = [...valued].sort((a, b) => b.v - a.v)
-    return {
-      states,
-      fillColor: fill,
-      legend: { type: 'scale' as const, stops, colors },
-      ranking: { top: sorted.slice(0, 5), bottom: sorted.slice(-5).reverse() },
-    }
+    return { states, fillColor: fill, legend: { type: 'scale' as const, stops, colors } }
   }, [rows, metric])
 
   const selectDistrict = useCallback((d: DistrictProps | null) => {
@@ -188,7 +195,7 @@ export default function App() {
           </CardContent>
         </Card>
 
-        {ranking && fmt && (
+        {ranking && fmt && metric.kind !== 'category' && (
           <Card size="sm">
             <CardHeader><CardTitle>{metric.label} 순위</CardTitle></CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
@@ -196,11 +203,11 @@ export default function App() {
                 <div key={title}>
                   <p className="text-muted-foreground mb-1 text-xs">{title}</p>
                   <ol className="flex flex-col gap-0.5">
-                    {list.map(({ r, v }) => (
+                    {list.map((r) => (
                       <li key={r.trdar_cd}>
                         <button className="flex w-full justify-between text-left hover:underline" onClick={() => selectByCode(r.trdar_cd)}>
-                          <span className="truncate">{names.get(r.trdar_cd)?.name ?? r.trdar_cd}</span>
-                          <span className="shrink-0 pl-2">{fmt(v)}</span>
+                          <span className="truncate">{r.name}</span>
+                          <span className="shrink-0 pl-2">{fmt(r.value)}</span>
                         </button>
                       </li>
                     ))}
