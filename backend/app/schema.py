@@ -32,6 +32,23 @@ DDL = [
     "CREATE INDEX IF NOT EXISTS shop_geom_idx ON shop USING gist (geom)",
     "CREATE INDEX IF NOT EXISTS shop_jibun_key_idx ON shop (jibun_key)",
     "CREATE INDEX IF NOT EXISTS shop_period_idx ON shop (opened_on, closed_on)",
+    # Id that merges relicenses after an owner change into one business: the first shop's "service:mgtno".
+    "ALTER TABLE shop ADD COLUMN IF NOT EXISTS business_id text",
+    "CREATE INDEX IF NOT EXISTS shop_business_idx ON shop (business_id)",
+    """
+    CREATE TABLE IF NOT EXISTS business (
+        business_id text PRIMARY KEY,
+        name text,
+        uptae text,
+        opened_on date,
+        closed_on date,
+        jibun_key text,
+        geom geometry(Point, 4326),
+        shops int NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS business_geom_idx ON business USING gist (geom)",
+    "CREATE INDEX IF NOT EXISTS business_period_idx ON business (opened_on, closed_on)",
 ]
 
 

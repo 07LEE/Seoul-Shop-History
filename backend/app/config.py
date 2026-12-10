@@ -13,6 +13,7 @@ class CollectSettings(BaseSettings):
     seoul_api_max_rows: int | None = None
     license_services: str
     source_srid: int
+    succession_max_gap_days: int
 
     @property
     def services(self) -> list[str]:
