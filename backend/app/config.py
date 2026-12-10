@@ -20,4 +20,14 @@ class CollectSettings(BaseSettings):
         return [s.strip() for s in self.license_services.split(",") if s.strip()]
 
 
+class MetricSettings(BaseSettings):
+    metric_start_year: int
+    stage_min_open: int
+    stage_min_closed: int
+
+
+class DistrictSettings(BaseSettings):
+    trdar_srid: int
+
+
 settings = Settings()

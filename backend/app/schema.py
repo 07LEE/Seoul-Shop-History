@@ -49,6 +49,24 @@ DDL = [
     """,
     "CREATE INDEX IF NOT EXISTS business_geom_idx ON business USING gist (geom)",
     "CREATE INDEX IF NOT EXISTS business_period_idx ON business (opened_on, closed_on)",
+    # Commercial district areas from the Seoul district analysis service (alley, developed, traditional market, tourist zone).
+    """
+    CREATE TABLE IF NOT EXISTS district (
+        trdar_cd text PRIMARY KEY,
+        name text NOT NULL,
+        kind_cd text,
+        kind_name text,
+        signgu_cd text,
+        signgu_name text,
+        adstrd_cd text,
+        adstrd_name text,
+        area_m2 numeric,
+        geom geometry(MultiPolygon, 4326) NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS district_geom_idx ON district USING gist (geom)",
+    "ALTER TABLE business ADD COLUMN IF NOT EXISTS trdar_cd text",
+    "CREATE INDEX IF NOT EXISTS business_trdar_idx ON business (trdar_cd)",
 ]
 
 

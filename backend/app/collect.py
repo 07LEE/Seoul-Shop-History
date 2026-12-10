@@ -11,8 +11,9 @@ import urllib.request
 
 from sqlalchemy import Connection, text
 
-from app.config import CollectSettings
+from app.config import CollectSettings, MetricSettings
 from app.db import engine
+from app.metrics import build_metrics
 from app.schema import create_tables
 
 log = logging.getLogger("collect")
@@ -105,6 +106,17 @@ def collect_service(conn: Connection, cfg: CollectSettings, service: str) -> int
     return saved
 
 
+# Commercial district containing the business location. Where districts overlap, pick the smaller (more specific) one.
+ASSIGN_DISTRICT = """
+    UPDATE business b SET trdar_cd = (
+        SELECT d.trdar_cd FROM district d
+        WHERE ST_Contains(d.geom, b.geom)
+        ORDER BY d.area_m2 NULLS LAST
+        LIMIT 1
+    )
+    WHERE b.geom IS NOT NULL
+"""
+
 # At the same lot with the same business type, the next shop got its license right after the previous one closed (within :gap days)
 # and, if the area or the name also matches, only the owner changed. Large buildings hold many shops on one lot,
 # so without the area/name condition most pairs would be coincidental matches.
@@ -161,6 +173,7 @@ LINK_SUCCESSION = [
     FROM shop
     GROUP BY business_id
     """,
+    ASSIGN_DISTRICT,
 ]
 
 
@@ -194,6 +207,8 @@ def main() -> None:
             log.info("%s done: %d rows", service, saved)
         link_businesses(conn, cfg)
         log.info("Businesses merged")
+        build_metrics(conn, MetricSettings())
+        log.info("District metrics aggregated")
 
 
 if __name__ == "__main__":
