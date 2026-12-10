@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     district_simplify_tolerance: float
     mix_compare_years: int
     map_bounds_padding: float
+    rank_min_base: int
 
 
 class CollectSettings(BaseSettings):

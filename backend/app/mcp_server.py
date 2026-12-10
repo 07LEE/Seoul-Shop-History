@@ -10,6 +10,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from app import services
+from app.config import settings
 
 mcp = MCPServer(
     name="seoul-shop-history",
@@ -17,7 +18,9 @@ mcp = MCPServer(
     instructions=(
         "Look up shop opening and closing history from Seoul license data (restaurants and cafes/snack bars). "
         "Neighborhoods are matched by the dong name in the address, such as '연남동' or '성수동2가'. "
-        "Closures are often reported later than they happen, so recent closing counts may be low."
+        "Closures are often reported later than they happen, so recent closing counts may be low. "
+        "District tools work on Seoul commercial district areas (상권) and business groups such as 카페, 한식, 주점; "
+        "'전체' means all groups. Use find_districts first when a district name may be ambiguous."
     ),
 )
 
@@ -57,6 +60,60 @@ def shops_open_at(at: date) -> list[dict[str, Any]]:
     """Shops that were open on the given date (YYYY-MM-DD)."""
     features = services.shops_at(at)["features"]
     return [{**f["properties"], "lon": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1]} for f in features]
+
+
+@mcp.tool()
+def find_districts(query: str, limit: int = 20) -> list[dict[str, Any]]:
+    """Find commercial districts by district name, gu or dong (partial match). Returns codes usable by the other district tools.
+
+    query examples: '연남동', '가로수길', '마포구', '강남역'
+    """
+    return services.find_districts(query, limit)
+
+
+@mcp.tool()
+def district_trend(
+    district: str, group: str = "전체", start_year: int | None = None, end_year: int | None = None
+) -> dict[str, Any]:
+    """Yearly flow of one commercial district: businesses open at year end, openings, closings, net change,
+    open/close rates, average age of open businesses, average lifetime of closed ones, and the district stage
+    (다이나믹, 상권확장, 상권축소, 정체), with Seoul-wide rates for the same years.
+
+    district: district code or name (partial match). group: business group, '전체' for all.
+    Leave the years empty for the last ten full years.
+    """
+    return services.district_flow(district, group, start_year, end_year, settings.mix_compare_years)
+
+
+@mcp.tool()
+def rising_districts(
+    group: str = "전체",
+    start_year: int | None = None,
+    end_year: int | None = None,
+    gu: str | None = None,
+    by: str = "count",
+    limit: int = 10,
+) -> dict[str, Any]:
+    """Districts that grew and shrank the most from the end of start_year to the end of end_year, by businesses open.
+
+    by: 'count' ranks by change in number of businesses, 'pct' by percent change (small districts left out).
+    gu: limit to one gu such as '마포구'. group: business group, '전체' for all.
+    Leave the years empty for the last ten full years.
+    """
+    return services.rising_districts(
+        group, start_year, end_year, gu, by, limit, settings.mix_compare_years, settings.rank_min_base
+    )
+
+
+@mcp.tool()
+def uptae_shift(district: str, start_year: int | None = None, end_year: int | None = None) -> dict[str, Any]:
+    """How the business group mix of a district changed from the end of start_year to the end of end_year
+    (e.g. 한식 down, 카페 up), with each group's share next to its Seoul-wide share. Use '서울' for all of Seoul.
+    Shares exclude 기타, which is reported separately because more licenses use it over time.
+
+    Leave the years empty for the last ten full years.
+    """
+    return services.uptae_shift(district, start_year, end_year, settings.mix_compare_years)
 
 
 if __name__ == "__main__":

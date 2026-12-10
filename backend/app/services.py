@@ -1,9 +1,10 @@
 """Query functions shared by the REST API and the MCP tools."""
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 
 from app.db import engine
 
@@ -293,3 +294,198 @@ def district_trend(trdar_cd: str, grp: str, year: int, compare_years: int) -> di
 def district_shops_at(trdar_cd: str, at: date) -> dict[str, Any]:
     with engine.connect() as conn:
         return conn.execute(DISTRICT_SHOPS_AT, {"cd": trdar_cd, "at": at}).scalar_one()
+
+
+# ---- District tools for MCP ----
+
+SEOUL = "SEOUL"
+SEOUL_NAMES = {"SEOUL", "서울", "서울시", "서울특별시"}
+UNCLASSIFIED = "기타"
+UNCLASSIFIED_NOTE = (
+    "More and more restaurants register their business type as 기타 (5% of new licenses in 2005, over 30% after 2022), "
+    "so group shares are computed among classified groups only and 기타 is reported separately."
+)
+
+FIND_DISTRICTS = text(
+    """
+    SELECT trdar_cd, name, kind_name AS kind, signgu_name AS gu, adstrd_name AS dong
+    FROM district
+    WHERE trdar_cd = :q OR name = :q OR name ILIKE :like OR signgu_name ILIKE :like OR adstrd_name ILIKE :like
+    ORDER BY (trdar_cd = :q OR name = :q) DESC, (name ILIKE :like) DESC, name
+    LIMIT :limit
+    """
+)
+
+FLOW_ROWS = text(
+    """
+    SELECT trdar_cd, year, open_end, opened, closed, net, open_rate, close_rate,
+           avg_age_open, avg_life_closed, stage
+    FROM district_year
+    WHERE trdar_cd IN (:cd, 'SEOUL') AND grp = :grp AND year BETWEEN :start AND :end
+    ORDER BY year
+    """
+)
+
+PERIOD_CHANGE = text(
+    """
+    SELECT y.trdar_cd, d.name, d.kind_name AS kind, d.signgu_name AS gu,
+           min(y.open_end) FILTER (WHERE y.year = :start) AS start_count,
+           min(y.open_end) FILTER (WHERE y.year = :end) AS end_count,
+           coalesce(sum(y.opened) FILTER (WHERE y.year > :start), 0) AS opened,
+           coalesce(sum(y.closed) FILTER (WHERE y.year > :start), 0) AS closed
+    FROM district_year y JOIN district d USING (trdar_cd)
+    WHERE y.grp = :grp AND y.year BETWEEN :start AND :end
+      AND (CAST(:gu AS text) IS NULL OR d.signgu_name = :gu)
+    GROUP BY y.trdar_cd, d.name, d.kind_name, d.signgu_name
+    """
+)
+
+SEOUL_PERIOD = text(
+    """
+    SELECT min(open_end) FILTER (WHERE year = :start) AS start_count,
+           min(open_end) FILTER (WHERE year = :end) AS end_count,
+           coalesce(sum(opened) FILTER (WHERE year > :start), 0) AS opened,
+           coalesce(sum(closed) FILTER (WHERE year > :start), 0) AS closed
+    FROM district_year WHERE trdar_cd = 'SEOUL' AND grp = :grp AND year BETWEEN :start AND :end
+    """
+)
+
+GROUP_SHIFT = text(
+    """
+    SELECT trdar_cd, grp,
+           min(open_end) FILTER (WHERE year = :start) AS before,
+           min(open_end) FILTER (WHERE year = :end) AS now,
+           sum(opened) FILTER (WHERE year > :start) AS opened,
+           sum(closed) FILTER (WHERE year > :start) AS closed
+    FROM district_year
+    WHERE trdar_cd IN (:cd, 'SEOUL') AND grp <> '전체' AND year BETWEEN :start AND :end
+    GROUP BY trdar_cd, grp
+    """
+)
+
+
+def _round(row: dict[str, Any]) -> dict[str, Any]:
+    return {k: round(float(v), 2) if isinstance(v, (float, Decimal)) else v for k, v in row.items()}
+
+
+def _years(conn: Connection, start: int | None, end: int | None, span: int) -> tuple[int, int]:
+    first, last = conn.execute(METRIC_YEARS).one()
+    end = min(end if end is not None else last - 1, last)
+    start = max(start if start is not None else end - span, first)
+    if start > end:
+        raise ValueError(f"start_year {start} is after end_year {end}")
+    return start, end
+
+
+def find_districts(query: str, limit: int) -> list[dict[str, Any]]:
+    with engine.connect() as conn:
+        rows = conn.execute(FIND_DISTRICTS, {"q": query, "like": f"%{query}%", "limit": limit}).mappings()
+        return [dict(r) for r in rows]
+
+
+def _resolve(conn: Connection, query: str) -> dict[str, Any]:
+    """Return {"district": row} for one match, or {"candidates": [...]} when the query is ambiguous or unknown."""
+    rows = [dict(r) for r in conn.execute(FIND_DISTRICTS, {"q": query, "like": f"%{query}%", "limit": 20}).mappings()]
+    exact = [r for r in rows if query in (r["trdar_cd"], r["name"])]
+    if len(exact) == 1:
+        return {"district": exact[0]}
+    named = [r for r in rows if query in r["name"]]
+    if len(named) == 1:
+        return {"district": named[0]}
+    return {"candidates": named or rows}
+
+
+def district_flow(query: str, grp: str, start: int | None, end: int | None, span: int) -> dict[str, Any]:
+    with engine.connect() as conn:
+        found = _resolve(conn, query)
+        if "district" not in found:
+            return {"error": f"no single district matches '{query}'", **found}
+        cd = found["district"]["trdar_cd"]
+        start, end = _years(conn, start, end, span)
+        rows = [_round(dict(r)) for r in conn.execute(FLOW_ROWS, {"cd": cd, "grp": grp, "start": start, "end": end}).mappings()]
+    seoul_keys = ("year", "open_rate", "close_rate", "avg_age_open", "avg_life_closed")
+    return {
+        "district": found["district"],
+        "group": grp,
+        "years": [{k: v for k, v in r.items() if k != "trdar_cd"} for r in rows if r["trdar_cd"] == cd],
+        "seoul": [{k: r[k] for k in seoul_keys} for r in rows if r["trdar_cd"] == SEOUL],
+    }
+
+
+def rising_districts(grp: str, start: int | None, end: int | None, gu: str | None, by: str,
+                     limit: int, span: int, min_base: int) -> dict[str, Any]:
+    if by not in ("count", "pct"):
+        raise ValueError("by must be 'count' or 'pct'")
+    with engine.connect() as conn:
+        start, end = _years(conn, start, end, span)
+        params = {"grp": grp, "start": start, "end": end, "gu": gu}
+        rows = [dict(r) for r in conn.execute(PERIOD_CHANGE, params).mappings() if r["trdar_cd"] != SEOUL]
+        seoul = dict(conn.execute(SEOUL_PERIOD, params).mappings().one())
+    for r in [*rows, seoul]:
+        r["change"] = r["end_count"] - r["start_count"]
+        r["change_pct"] = round(100 * r["change"] / r["start_count"], 1) if r["start_count"] else None
+    if by == "pct":
+        rows = [r for r in rows if r["start_count"] >= min_base]
+    key = "change" if by == "count" else "change_pct"
+    rows.sort(key=lambda r: (r[key], r["end_count"]))
+    return {
+        "group": grp, "start_year": start, "end_year": end, "gu": gu, "ranked_by": key,
+        "min_start_count": min_base if by == "pct" else None,
+        "districts_compared": len(rows),
+        "seoul": seoul,
+        "rising": rows[::-1][:limit],
+        "falling": rows[:limit],
+    }
+
+
+def uptae_shift(query: str, start: int | None, end: int | None, span: int) -> dict[str, Any]:
+    with engine.connect() as conn:
+        if query.strip() in SEOUL_NAMES:
+            district: dict[str, Any] = {"trdar_cd": SEOUL, "name": "서울 전체"}
+        else:
+            found = _resolve(conn, query)
+            if "district" not in found:
+                return {"error": f"no single district matches '{query}'", **found}
+            district = found["district"]
+        start, end = _years(conn, start, end, span)
+        rows = [dict(r) for r in conn.execute(GROUP_SHIFT, {"cd": district["trdar_cd"], "start": start, "end": end}).mappings()]
+
+    def counts(r: dict[str, Any]) -> dict[str, int]:
+        return {k: r.get(k) or 0 for k in ("before", "now", "opened", "closed")}
+
+    def shares(cd: str) -> dict[str, dict[str, Any]]:
+        # Shares are taken among classified groups only; see UNCLASSIFIED.
+        mine = [r for r in rows if r["trdar_cd"] == cd and r["grp"] != UNCLASSIFIED]
+        total_before = sum(r["before"] or 0 for r in mine) or 1
+        total_now = sum(r["now"] or 0 for r in mine) or 1
+        return {
+            r["grp"]: {
+                **counts(r), "change": (r["now"] or 0) - (r["before"] or 0),
+                "share_before_pct": round(100 * (r["before"] or 0) / total_before, 1),
+                "share_now_pct": round(100 * (r["now"] or 0) / total_now, 1),
+            }
+            for r in mine
+        }
+
+    def unclassified(cd: str) -> dict[str, Any]:
+        mine = [r for r in rows if r["trdar_cd"] == cd]
+        other = next((counts(r) for r in mine if r["grp"] == UNCLASSIFIED), counts({}))
+        total_before = sum(r["before"] or 0 for r in mine) or 1
+        total_now = sum(r["now"] or 0 for r in mine) or 1
+        return {**other, "of_all_before_pct": round(100 * other["before"] / total_before, 1),
+                "of_all_now_pct": round(100 * other["now"] / total_now, 1)}
+
+    mine, city = shares(district["trdar_cd"]), shares(SEOUL)
+    groups = [
+        {"group": g, **v, "seoul_share_before_pct": city.get(g, {}).get("share_before_pct"),
+         "seoul_share_now_pct": city.get(g, {}).get("share_now_pct")}
+        for g, v in mine.items()
+    ]
+    groups.sort(key=lambda x: x["share_now_pct"] - x["share_before_pct"], reverse=True)
+    return {
+        "district": district, "start_year": start, "end_year": end,
+        "groups": groups,
+        "unclassified": {"group": UNCLASSIFIED, **unclassified(district["trdar_cd"]),
+                         "seoul": unclassified(SEOUL), "note": UNCLASSIFIED_NOTE},
+    }
+
