@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { ShopMap } from '@/components/shop-map'
+import { SpotHistory } from '@/components/spot-history'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Slider } from '@/components/ui/slider'
@@ -107,6 +108,8 @@ export default function App() {
             </CardContent>
           </Card>
         )}
+
+        {selected?.jibun_key && <SpotHistory jibunKey={selected.jibun_key} selectedId={selected.id} />}
 
         {period && period.total > 0 && (
           <p className="text-muted-foreground mt-auto text-xs">수집된 가게 {period.total}곳</p>

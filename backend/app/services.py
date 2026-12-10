@@ -26,7 +26,8 @@ SHOPS_AT = text(
                 'status', status,
                 'opened_on', opened_on,
                 'closed_on', closed_on,
-                'address', coalesce(road_addr, jibun_addr)
+                'address', coalesce(road_addr, jibun_addr),
+                'jibun_key', jibun_key
             )
         )), '[]'::json)
     )
@@ -39,11 +40,23 @@ SHOPS_AT = text(
 
 PLACE_HISTORY = text(
     f"""
-    SELECT name, uptae, status, opened_on, closed_on, jibun_addr, road_addr
+    SELECT jibun_key, name, uptae, status, opened_on, closed_on, jibun_addr, road_addr
     FROM shop
     WHERE {AREA_FILTER}
-    ORDER BY jibun_addr, opened_on
+    ORDER BY jibun_key, opened_on
     LIMIT :limit
+    """
+)
+
+SPOT_HISTORY = text(
+    """
+    SELECT service || ':' || mgtno AS id, name, uptae, status, opened_on, closed_on,
+           jibun_addr, road_addr,
+           CASE WHEN closed_on IS NOT NULL
+                THEN round(((closed_on - opened_on) / 365.25)::numeric, 1)::float END AS years
+    FROM shop
+    WHERE jibun_key = :key
+    ORDER BY opened_on
     """
 )
 
@@ -109,6 +122,12 @@ def place_history(address: str, limit: int = 50) -> list[dict[str, Any]]:
     with engine.connect() as conn:
         rows = conn.execute(PLACE_HISTORY, {"pattern": _pattern(address), "limit": limit}).mappings()
         return [dict(r) for r in rows]
+
+
+def spot_history(jibun_key: str) -> list[dict[str, Any]]:
+    """Return shops that were at the same lot (jibun_key) in license date order."""
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(SPOT_HISTORY, {"key": jibun_key}).mappings()]
 
 
 def neighborhood_trend(area: str, start_year: int | None = None, end_year: int | None = None) -> dict[str, Any]:

@@ -30,7 +30,7 @@ def data_period() -> dict[str, Any]:
 
 @mcp.tool()
 def place_history(address: str, limit: int = 50) -> list[dict[str, Any]]:
-    """Return shops that were at an address (partial match allowed), grouped by address, in license date order.
+    """Return shops that were at an address (partial match allowed), grouped by lot (jibun_key), in license date order.
 
     address examples: '용산동2가 45-9', '양재대로115길 45'
     """

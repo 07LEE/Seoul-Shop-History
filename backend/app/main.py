@@ -48,5 +48,11 @@ def shops_at(at: date) -> dict[str, Any]:
     return services.shops_at(at)
 
 
+@app.get("/api/places/history")
+def place_history(key: str) -> list[dict[str, Any]]:
+    """History of shops at the same lot. `key` is shop.jibun_key."""
+    return services.spot_history(key)
+
+
 # Of the requests not matched by an API route, the MCP server takes /mcp.
 app.mount("/", mcp_app)

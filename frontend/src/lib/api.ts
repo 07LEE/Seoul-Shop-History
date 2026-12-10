@@ -8,6 +8,17 @@ export type ShopProps = {
   opened_on: string | null
   closed_on: string | null
   address: string | null
+  jibun_key: string | null
+}
+
+export type SpotShop = {
+  id: string
+  name: string | null
+  uptae: string | null
+  status: string | null
+  opened_on: string | null
+  closed_on: string | null
+  years: number | null
 }
 
 export type ShopCollection = FeatureCollection<Point, ShopProps>
@@ -26,3 +37,6 @@ export const fetchPeriod = () => getJson<Period>('/api/shops/period')
 
 export const fetchShops = (at: string, signal?: AbortSignal) =>
   getJson<ShopCollection>(`/api/shops?at=${at}`, signal)
+
+export const fetchSpotHistory = (key: string, signal?: AbortSignal) =>
+  getJson<SpotShop[]>(`/api/places/history?key=${encodeURIComponent(key)}`, signal)

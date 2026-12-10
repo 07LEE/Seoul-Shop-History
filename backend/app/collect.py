@@ -43,11 +43,13 @@ REFRESH_SHOP = text(
         WHERE service = :service
     )
     INSERT INTO shop (service, mgtno, name, uptae, status, opened_on, closed_on,
-                      jibun_addr, road_addr, area, geom)
+                      jibun_addr, jibun_key, road_addr, area, geom)
     SELECT service, mgtno, name, uptae, status,
            CASE WHEN opened ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN opened::date END,
            CASE WHEN closed ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN closed::date END,
-           jibun_addr, road_addr,
+           jibun_addr,
+           substring(jibun_addr FROM '^(\\S+ \\S+ \\S+ (산 ?)?\\d+(?:-\\d+)?)'),
+           road_addr,
            CASE WHEN area ~ '^\\d+(\\.\\d+)?$' THEN area::numeric END,
            CASE WHEN x ~ '^\\d+(\\.\\d+)?$' AND y ~ '^\\d+(\\.\\d+)?$'
                 THEN ST_Transform(ST_SetSRID(ST_MakePoint(x::float8, y::float8), :srid), 4326)
@@ -56,7 +58,7 @@ REFRESH_SHOP = text(
     ON CONFLICT (service, mgtno) DO UPDATE SET
         name = EXCLUDED.name, uptae = EXCLUDED.uptae, status = EXCLUDED.status,
         opened_on = EXCLUDED.opened_on, closed_on = EXCLUDED.closed_on,
-        jibun_addr = EXCLUDED.jibun_addr, road_addr = EXCLUDED.road_addr,
+        jibun_addr = EXCLUDED.jibun_addr, jibun_key = EXCLUDED.jibun_key, road_addr = EXCLUDED.road_addr,
         area = EXCLUDED.area, geom = EXCLUDED.geom
     """
 )
