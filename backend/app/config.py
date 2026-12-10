@@ -29,10 +29,19 @@ class MetricSettings(BaseSettings):
     metric_start_year: int
     stage_min_open: int
     stage_min_closed: int
+    bulk_close_min: int
 
 
 class DistrictSettings(BaseSettings):
     trdar_srid: int
+
+
+class GridSettings(BaseSettings):
+    h3_resolutions: str
+
+    @property
+    def resolutions(self) -> list[int]:
+        return [int(r) for r in self.h3_resolutions.split(",") if r.strip()]
 
 
 class RegionSettings(BaseSettings):

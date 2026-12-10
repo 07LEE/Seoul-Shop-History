@@ -77,6 +77,16 @@ DDL = [
     """,
     "ALTER TABLE business ADD COLUMN IF NOT EXISTS trdar_cd text",
     "CREATE INDEX IF NOT EXISTS business_trdar_idx ON business (trdar_cd)",
+    # H3 hexagon cell of each business with a location, one row per resolution.
+    """
+    CREATE TABLE IF NOT EXISTS business_cell (
+        business_id text NOT NULL,
+        res smallint NOT NULL,
+        cell text NOT NULL,
+        PRIMARY KEY (business_id, res)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS business_cell_cell_idx ON business_cell (res, cell)",
 ]
 
 

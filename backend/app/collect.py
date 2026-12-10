@@ -11,8 +11,9 @@ import urllib.request
 
 from sqlalchemy import Connection, text
 
-from app.config import CollectSettings, MetricSettings
+from app.config import CollectSettings, GridSettings, MetricSettings
 from app.db import engine
+from app.grid import assign_cells
 from app.metrics import build_metrics
 from app.schema import create_tables
 
@@ -207,8 +208,10 @@ def main() -> None:
             log.info("%s done: %d rows", service, saved)
         link_businesses(conn, cfg)
         log.info("Businesses merged")
+        assign_cells(conn, GridSettings())
+        log.info("Businesses put into grid cells")
         build_metrics(conn, MetricSettings())
-        log.info("District metrics aggregated")
+        log.info("District and cell metrics aggregated")
 
 
 if __name__ == "__main__":

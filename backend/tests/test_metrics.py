@@ -47,3 +47,22 @@ def test_numeric_areas_are_kept(conn):
         """
     )).scalar_one()
     assert lost == 0
+
+
+def test_months_add_up_to_years(conn):
+    bad = conn.execute(text(
+        """
+        SELECT count(*) FROM (
+            SELECT grp, extract(year FROM month)::int AS year, sum(opened) AS opened, sum(closed) AS closed,
+                   max(open_end) FILTER (WHERE extract(month FROM month) = 12) AS open_end
+            FROM seoul_month GROUP BY 1, 2
+        ) m JOIN district_year d ON d.trdar_cd = 'SEOUL' AND d.grp = m.grp AND d.year = m.year
+        WHERE m.opened <> d.opened OR m.closed <> d.closed OR (m.open_end IS NOT NULL AND m.open_end <> d.open_end)
+        """
+    )).scalar_one()
+    assert bad == 0
+
+
+def test_bulk_closings_are_part_of_closings(conn):
+    bad = conn.execute(text("SELECT count(*) FROM seoul_month WHERE bulk_closed > closed OR bulk_closed < 0")).scalar_one()
+    assert bad == 0

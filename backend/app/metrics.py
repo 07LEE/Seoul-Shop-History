@@ -1,4 +1,5 @@
-"""Aggregate businesses by district x business group x year into the district_year table.
+"""Aggregate businesses by district x business group x year into district_year, by H3 cell into cell_year,
+and by month for all of Seoul into seoul_month.
 
 - District code 'SEOUL' is all of Seoul (including businesses outside districts) and is the baseline for district stages.
 - Business group '전체' (all) covers every business type except the '제외' (excluded) group.
@@ -25,13 +26,7 @@ SEOUL = "SEOUL"
 ALL = "전체"
 EXCLUDED = "제외"
 
-DDL = [
-    "CREATE TABLE IF NOT EXISTS uptae_group (uptae text PRIMARY KEY, grp text NOT NULL)",
-    """
-    CREATE TABLE IF NOT EXISTS district_year (
-        trdar_cd text NOT NULL,
-        grp text NOT NULL,
-        year int NOT NULL,
+METRIC_COLUMNS = """
         open_start int NOT NULL,
         opened int NOT NULL,
         closed int NOT NULL,
@@ -42,67 +37,98 @@ DDL = [
         avg_age_open float,
         avg_life_closed float,
         stage text,
+"""
+
+DDL = [
+    "CREATE TABLE IF NOT EXISTS uptae_group (uptae text PRIMARY KEY, grp text NOT NULL)",
+    f"""
+    CREATE TABLE IF NOT EXISTS district_year (
+        trdar_cd text NOT NULL,
+        grp text NOT NULL,
+        year int NOT NULL,
+        {METRIC_COLUMNS}
         PRIMARY KEY (trdar_cd, grp, year)
     )
     """,
     "CREATE INDEX IF NOT EXISTS district_year_year_idx ON district_year (year, grp)",
+    # Same metrics per H3 hexagon cell, for every resolution in business_cell.
+    f"""
+    CREATE TABLE IF NOT EXISTS cell_year (
+        res smallint NOT NULL,
+        cell text NOT NULL,
+        grp text NOT NULL,
+        year int NOT NULL,
+        {METRIC_COLUMNS}
+        PRIMARY KEY (res, cell, grp, year)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS cell_year_year_idx ON cell_year (res, year, grp)",
+    # Monthly flow of all of Seoul. bulk_closed counts closings that a gu office processed in bulk on one day.
+    """
+    CREATE TABLE IF NOT EXISTS seoul_month (
+        grp text NOT NULL,
+        month date NOT NULL,
+        opened int NOT NULL,
+        closed int NOT NULL,
+        bulk_closed int NOT NULL,
+        open_end int NOT NULL,
+        PRIMARY KEY (grp, month)
+    )
+    """,
 ]
 
-BUILD = [
-    "DROP TABLE IF EXISTS biz_unit",
-    # Put each business into four units: (district, group), (district, all), (Seoul, group), (Seoul, all).
-    f"""
-    CREATE TEMP TABLE biz_unit AS
-    SELECT u.trdar_cd, u.grp,
-           greatest(extract(year FROM b.opened_on)::int, :start_year - 1) AS oy,
-           CASE WHEN b.closed_on IS NOT NULL
-                THEN greatest(extract(year FROM b.closed_on)::int, :start_year - 1) END AS cy,
-           (b.opened_on - DATE '1970-01-01') AS open_day,
-           (b.closed_on - b.opened_on) AS life_days
-    FROM business b
-    JOIN uptae_group g ON g.uptae = coalesce(b.uptae, '')
-    CROSS JOIN LATERAL (VALUES
-        (b.trdar_cd, g.grp), (b.trdar_cd, '{ALL}'), ('{SEOUL}', g.grp), ('{SEOUL}', '{ALL}')
-    ) AS u(trdar_cd, grp)
-    WHERE g.grp <> '{EXCLUDED}'
-      AND b.opened_on IS NOT NULL
-      AND (b.closed_on IS NULL OR b.closed_on >= b.opened_on)
-      AND u.trdar_cd IS NOT NULL
-    """,
-    "TRUNCATE district_year",
-    # Each year, cumulative openings - cumulative closings = businesses open at year end. The average age of open businesses
-    # comes from the cumulative sum of opening dates minus the opening dates of closed businesses.
+# Business fields shared by every unit. Openings and closings before the start year go into start_year - 1.
+BIZ_FIELDS = """
+    greatest(extract(year FROM b.opened_on)::int, :start_year - 1) AS oy,
+    CASE WHEN b.closed_on IS NOT NULL
+         THEN greatest(extract(year FROM b.closed_on)::int, :start_year - 1) END AS cy,
+    (b.opened_on - DATE '1970-01-01') AS open_day,
+    (b.closed_on - b.opened_on) AS life_days
+"""
+BIZ_FILTER = f"""
+    g.grp <> '{EXCLUDED}'
+    AND b.opened_on IS NOT NULL
+    AND (b.closed_on IS NULL OR b.closed_on >= b.opened_on)
+"""
+
+
+def aggregate(table: str, keys: str) -> str:
+    """Yearly metrics of the units in temp table biz_unit (unit columns `keys` + grp) into `table`.
+
+    Each year, cumulative openings - cumulative closings = businesses open at year end. The average age of open businesses
+    comes from the cumulative sum of opening dates minus the opening dates of closed businesses.
     """
-    INSERT INTO district_year
-    WITH units AS (SELECT DISTINCT trdar_cd, grp FROM biz_unit),
+    return f"""
+    INSERT INTO {table}
+    WITH units AS (SELECT DISTINCT {keys}, grp FROM biz_unit),
     grid AS (
-        SELECT u.trdar_cd, u.grp, y.year
+        SELECT u.*, y.year
         FROM units u CROSS JOIN generate_series(:start_year - 1, :end_year) AS y(year)
     ),
     o AS (
-        SELECT trdar_cd, grp, oy AS year, count(*) AS n, sum(open_day) AS day_sum
-        FROM biz_unit GROUP BY 1, 2, 3
+        SELECT {keys}, grp, oy AS year, count(*) AS n, sum(open_day) AS day_sum
+        FROM biz_unit GROUP BY {keys}, grp, oy
     ),
     c AS (
-        SELECT trdar_cd, grp, cy AS year, count(*) AS n, sum(open_day) AS day_sum, sum(life_days) AS life_sum
-        FROM biz_unit WHERE cy IS NOT NULL GROUP BY 1, 2, 3
+        SELECT {keys}, grp, cy AS year, count(*) AS n, sum(open_day) AS day_sum, sum(life_days) AS life_sum
+        FROM biz_unit WHERE cy IS NOT NULL GROUP BY {keys}, grp, cy
     ),
     t AS (
-        SELECT g.trdar_cd, g.grp, g.year,
+        SELECT grid.*,
                coalesce(o.n, 0) AS opened, coalesce(c.n, 0) AS closed, c.life_sum,
                sum(coalesce(o.n, 0) - coalesce(c.n, 0))
-                   OVER (PARTITION BY g.trdar_cd, g.grp ORDER BY g.year) AS open_end,
+                   OVER (PARTITION BY {keys}, grp ORDER BY year) AS open_end,
                sum(coalesce(o.day_sum, 0) - coalesce(c.day_sum, 0))
-                   OVER (PARTITION BY g.trdar_cd, g.grp ORDER BY g.year) AS open_day_sum
-        FROM grid g
-        LEFT JOIN o USING (trdar_cd, grp, year)
-        LEFT JOIN c USING (trdar_cd, grp, year)
+                   OVER (PARTITION BY {keys}, grp ORDER BY year) AS open_day_sum
+        FROM grid
+        LEFT JOIN o USING ({keys}, grp, year)
+        LEFT JOIN c USING ({keys}, grp, year)
     ),
     t2 AS (
-        SELECT *, coalesce(lag(open_end) OVER (PARTITION BY trdar_cd, grp ORDER BY year), 0) AS open_start
+        SELECT *, coalesce(lag(open_end) OVER (PARTITION BY {keys}, grp ORDER BY year), 0) AS open_start
         FROM t
     )
-    SELECT trdar_cd, grp, year, open_start, opened, closed, open_end, opened - closed,
+    SELECT {keys}, grp, year, open_start, opened, closed, open_end, opened - closed,
            opened::float / nullif(open_start, 0),
            closed::float / nullif(open_start, 0),
            CASE WHEN open_end > 0
@@ -111,18 +137,96 @@ BUILD = [
            NULL
     FROM t2
     WHERE year >= :start_year
-    """,
-    # District stage: compare the average age of open businesses and the average lifetime of closed ones with the Seoul average of the same year.
-    f"""
-    UPDATE district_year d SET stage = CASE
+    """
+
+
+def assign_stage(table: str, where: str) -> str:
+    """Unit stage: compare the average age of open businesses and the average lifetime of closed ones
+    with the Seoul average of the same year."""
+    return f"""
+    UPDATE {table} d SET stage = CASE
         WHEN d.avg_age_open < s.avg_age_open AND d.avg_life_closed < s.avg_life_closed THEN '다이나믹'
         WHEN d.avg_age_open < s.avg_age_open THEN '상권확장'
         WHEN d.avg_life_closed < s.avg_life_closed THEN '상권축소'
         ELSE '정체' END
     FROM district_year s
     WHERE s.trdar_cd = '{SEOUL}' AND s.grp = d.grp AND s.year = d.year
-      AND d.trdar_cd <> '{SEOUL}' AND d.grp = '{ALL}'
+      AND {where} AND d.grp = '{ALL}'
       AND d.open_end >= :stage_min_open AND d.closed >= :stage_min_closed
+    """
+
+
+BUILD = [
+    "DROP TABLE IF EXISTS biz_unit",
+    # Put each business into four units: (district, group), (district, all), (Seoul, group), (Seoul, all).
+    f"""
+    CREATE TEMP TABLE biz_unit AS
+    SELECT u.trdar_cd, u.grp, {BIZ_FIELDS}
+    FROM business b
+    JOIN uptae_group g ON g.uptae = coalesce(b.uptae, '')
+    CROSS JOIN LATERAL (VALUES
+        (b.trdar_cd, g.grp), (b.trdar_cd, '{ALL}'), ('{SEOUL}', g.grp), ('{SEOUL}', '{ALL}')
+    ) AS u(trdar_cd, grp)
+    WHERE {BIZ_FILTER} AND u.trdar_cd IS NOT NULL
+    """,
+    "TRUNCATE district_year",
+    aggregate("district_year", "trdar_cd"),
+    assign_stage("district_year", f"d.trdar_cd <> '{SEOUL}'"),
+    # Cells: each business goes into (cell, group) and (cell, all) at every resolution.
+    "DROP TABLE biz_unit",
+    f"""
+    CREATE TEMP TABLE biz_unit AS
+    SELECT c.res, c.cell, u.grp, {BIZ_FIELDS}
+    FROM business b
+    JOIN business_cell c USING (business_id)
+    JOIN uptae_group g ON g.uptae = coalesce(b.uptae, '')
+    CROSS JOIN LATERAL (VALUES (g.grp), ('{ALL}')) AS u(grp)
+    WHERE {BIZ_FILTER}
+    """,
+    "TRUNCATE cell_year",
+    aggregate("cell_year", "res, cell"),
+    assign_stage("cell_year", "true"),
+    # Months: a gu closing :bulk_close_min or more businesses on one day is a bulk (administrative) closing,
+    # which would show as a spike in a single month. Months before the start year go into the month before it.
+    "DROP TABLE IF EXISTS biz_month",
+    f"""
+    CREATE TEMP TABLE biz_month AS
+    WITH bulk AS (
+        SELECT split_part(jibun_key, ' ', 2) AS gu, closed_on
+        FROM business WHERE closed_on IS NOT NULL
+        GROUP BY 1, 2 HAVING count(*) >= :bulk_close_min
+    )
+    SELECT u.grp,
+           greatest(date_trunc('month', b.opened_on)::date, make_date(:start_year, 1, 1) - 1) AS om,
+           CASE WHEN b.closed_on IS NOT NULL
+                THEN greatest(date_trunc('month', b.closed_on)::date, make_date(:start_year, 1, 1) - 1) END AS cm,
+           bulk.gu IS NOT NULL AS bulk
+    FROM business b
+    JOIN uptae_group g ON g.uptae = coalesce(b.uptae, '')
+    CROSS JOIN LATERAL (VALUES (g.grp), ('{ALL}')) AS u(grp)
+    LEFT JOIN bulk ON bulk.gu = split_part(b.jibun_key, ' ', 2) AND bulk.closed_on = b.closed_on
+    WHERE {BIZ_FILTER}
+    """,
+    "TRUNCATE seoul_month",
+    """
+    INSERT INTO seoul_month
+    WITH months AS (
+        SELECT g.grp, m::date AS month
+        FROM (SELECT DISTINCT grp FROM biz_month) g
+        CROSS JOIN generate_series(make_date(:start_year - 1, 12, 1), make_date(:end_year, 12, 1), interval '1 month') AS m
+    ),
+    o AS (SELECT grp, date_trunc('month', om)::date AS month, count(*) AS n FROM biz_month GROUP BY 1, 2),
+    c AS (SELECT grp, date_trunc('month', cm)::date AS month, count(*) AS n, count(*) FILTER (WHERE bulk) AS bulk_n
+          FROM biz_month WHERE cm IS NOT NULL GROUP BY 1, 2),
+    t AS (
+        SELECT m.grp, m.month, coalesce(o.n, 0) AS opened, coalesce(c.n, 0) AS closed, coalesce(c.bulk_n, 0) AS bulk_closed,
+               sum(coalesce(o.n, 0) - coalesce(c.n, 0)) OVER (PARTITION BY m.grp ORDER BY m.month) AS open_end
+        FROM months m
+        LEFT JOIN o USING (grp, month)
+        LEFT JOIN c USING (grp, month)
+    )
+    SELECT grp, month, opened, closed, bulk_closed, open_end FROM t
+    WHERE month >= make_date(:start_year, 1, 1) AND month <= current_date
     """,
 ]
 
@@ -148,6 +252,7 @@ def build_metrics(conn: Connection, cfg: MetricSettings) -> None:
         "end_year": date.today().year,
         "stage_min_open": cfg.stage_min_open,
         "stage_min_closed": cfg.stage_min_closed,
+        "bulk_close_min": cfg.bulk_close_min,
     }
     for stmt in BUILD:
         conn.execute(text(stmt), params)
@@ -158,7 +263,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     with engine.connect() as conn:
         build_metrics(conn, MetricSettings())
-    log.info("District metrics aggregated")
+    log.info("District and cell metrics aggregated")
 
 
 if __name__ == "__main__":
