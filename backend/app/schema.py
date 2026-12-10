@@ -65,6 +65,16 @@ DDL = [
     )
     """,
     "CREATE INDEX IF NOT EXISTS district_geom_idx ON district USING gist (geom)",
+    # Administrative dong boundaries, used to dim everything outside Seoul and draw gu boundaries.
+    """
+    CREATE TABLE IF NOT EXISTS region (
+        adm_cd text PRIMARY KEY,
+        name text NOT NULL,
+        sgg_cd text NOT NULL,
+        sgg_name text NOT NULL,
+        geom geometry(MultiPolygon, 4326) NOT NULL
+    )
+    """,
     "ALTER TABLE business ADD COLUMN IF NOT EXISTS trdar_cd text",
     "CREATE INDEX IF NOT EXISTS business_trdar_idx ON business (trdar_cd)",
 ]

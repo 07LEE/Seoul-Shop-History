@@ -4,6 +4,10 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     database_url: str
     map_style_url: str
+    flow_default_start_year: int
+    district_simplify_tolerance: float
+    mix_compare_years: int
+    map_bounds_padding: float
 
 
 class CollectSettings(BaseSettings):
@@ -28,6 +32,10 @@ class MetricSettings(BaseSettings):
 
 class DistrictSettings(BaseSettings):
     trdar_srid: int
+
+
+class RegionSettings(BaseSettings):
+    region_sido_cd: str
 
 
 settings = Settings()
