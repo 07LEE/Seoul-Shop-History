@@ -173,5 +173,18 @@ export const fetchCellTrend = (cell: string, grp: string, signal?: AbortSignal) 
 export const fetchCellSurvival = (grp: string, signal?: AbortSignal) =>
   getJson<CellSurvival>(`/api/cells/survival?grp=${q(grp)}`, signal)
 
+export type CellOutlook = {
+  cell: string; res: number; name: string; group: string
+  survival: { group: string; opened: number; rate: number; seoul_rate: number; few: boolean } | null
+  survival_window: [number, number] | null
+  year: number | null; open_end: number | null; open_end_before: number | null; recent_from: number; recent_net: number
+  seoul_recent_change: number | null; share: number | null; seoul_share: number | null
+  close_rate: number | null; seoul_close_rate: number | null; close_years: [number, number] | null
+  years: { year: number; open_end: number; net: number }[]
+}
+
+export const fetchCellOutlook = (cell: string, grp: string, signal?: AbortSignal) =>
+  getJson<CellOutlook>(`/api/cells/${cell}/outlook?grp=${q(grp)}`, signal)
+
 export const fetchCellSurvivalDetail = (cell: string, signal?: AbortSignal) =>
   getJson<CellSurvivalDetail>(`/api/cells/${cell}/survival`, signal)

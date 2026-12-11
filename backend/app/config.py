@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     survival_min_opened: int
     survival_prior_min_opened: int
     search_limit: int
+    # The outlook card: net change over the last OUTLOOK_RECENT_YEARS, close rate over the last OUTLOOK_CLOSE_YEARS.
+    outlook_recent_years: int
+    outlook_close_years: int
 
 
 class CollectSettings(BaseSettings):

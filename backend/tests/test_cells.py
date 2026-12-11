@@ -139,3 +139,15 @@ def test_data_info():
 
     d = shops.data_info("Asia/Seoul")
     assert d["fetched_on"] and d["last_record"] and d["licenses"] >= d["businesses"] > d["unlocated"] >= 0
+
+
+def test_outlook_next_to_seoul():
+    from app import mcp_server
+
+    o = mcp_server._outlook("8830e1d847fffff", "카페")
+    assert o["name"] and o["year"] == o["years"][-1]["year"] and o["close_years"][1] == o["year"]
+    assert 0 < o["share"] < 1 and 0 < o["seoul_share"] < 1 and 0 < o["close_rate"] < 1 and 0 < o["seoul_close_rate"] < 1
+    assert o["open_end"] == o["years"][-1]["open_end"]
+    assert o["survival"] is None or o["survival"]["group"] == "카페"
+    both = mcp_server.compare_cells(["8830e1d847fffff", "없는동네"], "카페")
+    assert both[0]["cell"] == "8830e1d847fffff" and "error" in both[1]

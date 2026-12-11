@@ -153,6 +153,15 @@ def cell_trend(cell: str, grp: str = "전체") -> dict[str, Any]:
     return result
 
 
+@app.get("/api/cells/{cell}/outlook")
+def cell_outlook(cell: str, grp: str = "전체") -> dict[str, Any]:
+    result = cells.outlook(cell, grp, settings.outlook_recent_years, settings.outlook_close_years,
+                           settings.survival_window_years, settings.survival_min_opened, settings.survival_prior_min_opened)
+    if result is None:
+        raise HTTPException(status_code=404, detail="cell not found")
+    return result
+
+
 @app.get("/api/cells/{cell}/survival")
 def cell_survival_detail(cell: str) -> dict[str, Any]:
     """Survival rate of each business group in one cell, next to the Seoul rate of the group."""

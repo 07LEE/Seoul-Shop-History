@@ -5,6 +5,8 @@ import { Pause, Play, X } from 'lucide-react'
 import { DistrictPanel } from '@/components/district-panel'
 import type { HexMapHandle, HoverInfo } from '@/components/hex-map'
 import { MonthTimeline, SignedArea } from '@/components/mini-charts'
+import { CompareCard, OutlookRows } from '@/components/outlook'
+import { useOutlook } from '@/lib/use-outlook'
 import { SearchBox } from '@/components/search-box'
 import { SpotHistory } from '@/components/spot-history'
 import { edge } from '@/lib/slides'
@@ -94,6 +96,8 @@ export function Explore(p: Props) {
   const [year, setYear] = useState(p.init.year ?? p.lastYear)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState<Selected | null>(p.init.sel ?? null)
+  // A cell kept aside to compare with the next one picked.
+  const [cmp, setCmp] = useState<string | null>(p.init.cmp ?? null)
   const [flow, setFlow] = useState<SeoulFlow | null>(null)
   const [cellRows, setCellRows] = useState<CellMetric[]>([])
   const [distRows, setDistRows] = useState<DistrictMetric[]>([])
@@ -122,7 +126,7 @@ export function Explore(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, mobile, mapRef, districts])
 
-  useEffect(() => writeExplore({ metric, unit, grp, year, sel: selected }), [metric, unit, grp, year, selected])
+  useEffect(() => writeExplore({ metric, unit, grp, year, sel: selected, cmp }), [metric, unit, grp, year, selected, cmp])
 
   // Escape closes the open detail.
   useEffect(() => {
@@ -282,7 +286,16 @@ export function Explore(p: Props) {
       {selected && selected.layer !== 'dist' && (
         surv0
           ? <SurvivalDetail cell={selected.key} grp={grp} years={p.survivalYears} fewBelow={p.survivalFewBelow} onClose={() => setSelected(null)} />
-          : <CellDetail cell={selected.key} grp={grp} year={year} onClose={() => setSelected(null)} />
+          : cmp && selected.key !== cmp
+            ? <CompareCard a={cmp} b={selected.key} grp={grp} className={`${detailBox} sm:w-[340px]`} onClose={() => setCmp(null)} />
+            : <CellDetail cell={selected.key} grp={grp} year={year} compare={cmp === selected.key ? 'kept' : 'none'}
+                onCompare={() => setCmp(cmp === selected.key ? null : selected.key)} onClose={() => setSelected(null)} />
+      )}
+      {cmp && !surv0 && (!selected || selected.key === cmp) && (
+        <p className="glass absolute top-[calc(100%-150px)] left-1/2 -translate-x-1/2 px-3 py-1.5 text-xs whitespace-nowrap sm:top-auto sm:bottom-[110px]">
+          비교할 동네 칸을 하나 더 고르세요{' '}
+          <button className="text-muted-foreground cursor-pointer underline underline-offset-2" onClick={() => setCmp(null)}>취소</button>
+        </p>
       )}
       {error && <p className="glass text-destructive absolute bottom-24 left-1/2 -translate-x-1/2 px-3 py-2 text-sm">불러오기 실패: {error}</p>}
     </>
@@ -309,8 +322,11 @@ function Close({ onClick }: { onClick: () => void }) {
   )
 }
 
-function CellDetail({ cell, grp, year, onClose }: { cell: string; grp: string; year: number; onClose: () => void }) {
+type CellDetailProps = { cell: string; grp: string; year: number; compare: 'none' | 'kept'; onCompare: () => void; onClose: () => void }
+
+function CellDetail({ cell, grp, year, compare, onCompare, onClose }: CellDetailProps) {
   const [trend, setTrend] = useState<CellTrend | null>(null)
+  const outlook = useOutlook(cell, grp)
   useEffect(() => {
     const ctrl = new AbortController()
     fetchCellTrend(cell, grp, ctrl.signal).then(setTrend).catch(() => {})
@@ -343,6 +359,10 @@ function CellDetail({ cell, grp, year, onClose }: { cell: string; grp: string; y
         </p>
       )}
       <SignedArea values={trend.years.map((r) => r.net)} at={i} />
+      {outlook && <OutlookRows o={outlook} />}
+      <button className="mt-2.5 w-full cursor-pointer rounded-lg border border-[#d6d2ca] py-1.5 text-xs" onClick={onCompare}>
+        {compare === 'kept' ? '비교 취소' : '다른 동네와 비교'}
+      </button>
     </div>
   )
 }

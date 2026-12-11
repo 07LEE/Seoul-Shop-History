@@ -193,6 +193,32 @@ def cell_survival(cell: str) -> dict[str, Any]:
 
 
 @mcp.tool()
+def cell_outlook(cell: str, group: str = "전체") -> dict[str, Any]:
+    """Everything about one group in one place, each next to Seoul: businesses open now and ten years ago, the net
+    change, the group's share of the place's businesses (share vs seoul_share: above means it is crowded with that
+    group), the yearly close rate of the last three years, and the 3-year survival rate. Use it for
+    "what if I open a 카페 in 연남동". Group trends since about 2021 are rough because new licenses often say '기타'.
+
+    cell: H3 index or a dong name (see find_cells).
+    """
+    return _outlook(cell, group)
+
+
+@mcp.tool()
+def compare_cells(places: list[str], group: str = "전체") -> list[dict[str, Any]]:
+    """cell_outlook for two or more places side by side, such as ['연남동', '성수동'] for '카페'."""
+    return [_outlook(p, group) for p in places]
+
+
+def _outlook(cell: str, group: str) -> dict[str, Any]:
+    found = cells.resolve_cell(cell, _coarse())
+    if "cell" not in found:
+        return {"error": f"no single cell matches '{cell}'", **found}
+    s = settings
+    return cells.outlook(found["cell"], group, s.outlook_recent_years, s.outlook_close_years, *_survival_args()) or {"error": "cell not found"}
+
+
+@mcp.tool()
 def seoul_overview() -> dict[str, Any]:
     """The figures behind the story screen: Seoul's turn to decline, a neighborhood that spread and cooled,
     the growth of one group, where the new businesses found room (new lots versus more per lot; share is the part

@@ -4,7 +4,7 @@ import type { Layer } from '@/components/hex-map'
 export type Metric = 'net' | 'surv'
 export type Unit = 'grid' | 'district'
 export type Selected = { layer: Layer; key: string }
-export type ExploreState = { metric: Metric; unit: Unit; grp: string; year: number; sel: Selected | null }
+export type ExploreState = { metric: Metric; unit: Unit; grp: string; year: number; sel: Selected | null; cmp: string | null }
 
 const LAYER = /^(dist|r\d+)$/
 
@@ -20,12 +20,15 @@ export function readExplore(groups: string[], startYear: number, lastYear: numbe
     grp: groups.includes(p.get('grp') ?? '') ? p.get('grp')! : groups[0],
     year: Number.isInteger(year) && year >= startYear && year <= lastYear ? year : lastYear,
     sel: LAYER.test(layer) && key ? { layer: layer as Layer, key } : null,
+    // A place kept for comparing: a coarse cell.
+    cmp: /^[0-9a-f]{15}$/.test(p.get('cmp') ?? '') ? p.get('cmp') : null,
   }
 }
 
 export function writeExplore(s: ExploreState) {
   const p = new URLSearchParams({ view: 'explore', metric: s.metric, unit: s.unit, grp: s.grp, year: String(s.year) })
   if (s.sel) p.set('sel', `${s.sel.layer}:${s.sel.key}`)
+  if (s.cmp) p.set('cmp', s.cmp)
   history.replaceState(null, '', `${location.pathname}?${p}`)
 }
 

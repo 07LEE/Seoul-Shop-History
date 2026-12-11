@@ -160,6 +160,59 @@ def cell_survival_detail(cell: str, window_years: int, min_opened: int, prior_mi
     return {"cell": cell, "res": res, "name": name, "start": start, "end": end, "groups": groups}
 
 
+# One group in one cell next to Seoul, for the outlook card. The last complete year is the latest one minus one.
+OUTLOOK_YEARS = text(
+    """
+    SELECT c.year, c.open_start, c.closed, c.open_end, c.net, a.open_end AS all_open_end,
+           s.open_start AS seoul_open_start, s.closed AS seoul_closed, s.open_end AS seoul_open_end,
+           sa.open_end AS seoul_all_open_end
+    FROM cell_year c
+    JOIN cell_year a ON a.res = c.res AND a.cell = c.cell AND a.year = c.year AND a.grp = '전체'
+    JOIN district_year s ON s.trdar_cd = 'SEOUL' AND s.year = c.year AND s.grp = c.grp
+    JOIN district_year sa ON sa.trdar_cd = 'SEOUL' AND sa.year = c.year AND sa.grp = '전체'
+    WHERE c.res = :res AND c.cell = :cell AND c.grp = :grp AND c.year < (SELECT max(year) FROM cell_year)
+    ORDER BY c.year
+    """
+)
+
+
+def outlook(cell: str, grp: str, recent_years: int, close_years: int,
+            window_years: int, min_opened: int, prior_min_opened: int) -> dict[str, Any] | None:
+    """What a group looks like in one cell, each figure next to Seoul's: businesses open and their change,
+    the group's share of the cell's businesses, the yearly close rate and the survival rate."""
+    with engine.connect() as conn:
+        found = conn.execute(CELL_NAME, {"cell": cell}).one_or_none()
+        if found is None:
+            return None
+        res, name = found
+        rows = [dict(r) for r in conn.execute(OUTLOOK_YEARS, {"res": res, "cell": cell, "grp": grp}).mappings()]
+    survival = cell_survival_detail(cell, window_years, min_opened, prior_min_opened)
+    surv = next((g for g in survival["groups"] if g["group"] == grp), None) if survival else None
+    base = {"cell": cell, "res": res, "name": name, "group": grp, "survival": surv,
+            "survival_window": survival and [survival["start"], survival["end"]]}
+    if not rows:
+        return {**base, "year": None}
+    last = rows[-1]
+    before = next((r for r in rows if r["year"] == last["year"] - recent_years), None)
+    closing = rows[-close_years:]
+    rate = lambda closed, start: closed / start if start else None  # noqa: E731
+    return {
+        **base,
+        "year": last["year"],
+        "open_end": last["open_end"],
+        "open_end_before": before and before["open_end"],
+        "recent_from": last["year"] - recent_years,
+        "recent_net": sum(r["net"] for r in rows if r["year"] > last["year"] - recent_years),
+        "seoul_recent_change": before and rate(last["seoul_open_end"] - before["seoul_open_end"], before["seoul_open_end"]),
+        "share": rate(last["open_end"], last["all_open_end"]),
+        "seoul_share": rate(last["seoul_open_end"], last["seoul_all_open_end"]),
+        "close_rate": rate(sum(r["closed"] for r in closing), sum(r["open_start"] for r in closing)),
+        "seoul_close_rate": rate(sum(r["seoul_closed"] for r in closing), sum(r["seoul_open_start"] for r in closing)),
+        "close_years": [closing[0]["year"], last["year"]],
+        "years": [{"year": r["year"], "open_end": r["open_end"], "net": r["net"]} for r in rows],
+    }
+
+
 FIND_CELLS = text(
     """
     SELECT n.res, n.cell, n.name, y.open_end
