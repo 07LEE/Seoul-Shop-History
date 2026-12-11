@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     mix_compare_years: int
     map_bounds_padding: float
     rate_min_base: int
+    survival_years: int
+    survival_window_years: int
+    survival_min_opened: int
+    survival_prior_min_opened: int
 
 
 class CollectSettings(BaseSettings):
@@ -30,6 +34,8 @@ class MetricSettings(BaseSettings):
     stage_min_open: int
     stage_min_closed: int
     bulk_close_min: int
+    survival_years: int
+    survival_min_days: int
 
 
 class DistrictSettings(BaseSettings):
@@ -42,6 +48,22 @@ class GridSettings(BaseSettings):
     @property
     def resolutions(self) -> list[int]:
         return [int(r) for r in self.h3_resolutions.split(",") if r.strip()]
+
+
+class StorySettings(BaseSettings):
+    """Choices behind the story slides: which group and neighborhood they follow and how many cells they show."""
+
+    story_focus_group: str
+    story_focus_min_opened: int
+    story_growth_from: int
+    story_spotlight: str
+    story_spotlight_from: int
+    story_spotlight_rings: int
+    story_recent_years: int
+    story_top_cells: int
+    story_close_ratio: float
+    story_next_years: int
+    story_next_count: int
 
 
 class RegionSettings(BaseSettings):

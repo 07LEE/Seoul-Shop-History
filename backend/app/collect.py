@@ -211,7 +211,7 @@ def main() -> None:
         assign_cells(conn, GridSettings())
         log.info("Businesses put into grid cells")
         build_metrics(conn, MetricSettings())
-        log.info("District and cell metrics aggregated")
+        log.info("District, cell and survival metrics aggregated")
 
 
 if __name__ == "__main__":

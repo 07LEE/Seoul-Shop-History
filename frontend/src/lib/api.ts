@@ -35,6 +35,7 @@ export type AppConfig = {
   start_year: number
   end_year: number
   groups: string[]
+  survival: { years: number; window_years: number; min_opened: number; few_below: number }
 }
 
 export type DistrictMetric = {
@@ -115,3 +116,63 @@ export const fetchDistrictShops = (cd: string, at: string, signal?: AbortSignal)
 
 export const fetchSpotHistory = (key: string, signal?: AbortSignal) =>
   getJson<SpotShop[]>(`/api/places/history?key=${encodeURIComponent(key)}`, signal)
+
+export type LngLat = [number, number]
+export type Pair = [string, number]
+
+export type StoryData = {
+  year: number
+  coarse_res: number
+  fine_res: number
+  decline: { net: number; grow_from: number; first_down: number; series: [number, number][]; cells: Pair[] }
+  spotlight: { name: string; center: LngLat; recent_years: number; recent_net: number; start: number; end: number; frames: Record<string, Pair[]> }
+  growth: { group: string; start: number; count_start: number; count_end: number; series: [number, number][]; top: [string, number][]; cells: Pair[] }
+  survival: {
+    years: number; series: [number, number][]; latest: [number, number]; best: [number, number]
+    close_rate: number; close_ratio: number; cells: Pair[]
+  }
+  place: {
+    group: string; min_opened: number; start: number; end: number; seoul_rate: number; count: number
+    low: { name: string; rate: number }; high: { name: string; rate: number }; p10: number; p90: number; cells: Pair[]
+  }
+  next: { start: number; end: number; cells: { cell: string; name: string; net: number; center: LngLat }[] }
+}
+
+export type CellMetric = { cell: string; name: string; open_start: number; open_end: number; net: number; close_rate: number | null }
+
+export type CellTrend = { cell: string; res: number; name: string; group: string; years: { year: number; open_end: number; net: number; close_rate: number | null }[] }
+
+export type CellSurvival = {
+  group: string; start: number; end: number; seoul_rate: number | null; prior: number | null
+  cells: { cell: string; name: string; opened: number; rate: number }[]
+}
+
+export type CellSurvivalDetail = {
+  cell: string; res: number; name: string; start: number; end: number
+  groups: { group: string; opened: number; rate: number; seoul_rate: number; few: boolean }[]
+}
+
+export type SeoulFlow = {
+  group: string
+  years: { year: number; opened: number; closed: number; open_end: number; net: number; close_rate: number | null }[]
+  months: { month: string; opened: number; closed: number; bulk_closed: number }[]
+  survival: { year: number; opened: number; rate: number }[]
+}
+
+const q = encodeURIComponent
+
+export const fetchStory = () => getJson<StoryData>('/api/story')
+
+export const fetchSeoulFlow = (grp: string, signal?: AbortSignal) => getJson<SeoulFlow>(`/api/seoul/flow?grp=${q(grp)}`, signal)
+
+export const fetchCellMetrics = (res: number, year: number, grp: string, signal?: AbortSignal) =>
+  getJson<CellMetric[]>(`/api/cells/metrics?res=${res}&year=${year}&grp=${q(grp)}`, signal)
+
+export const fetchCellTrend = (cell: string, grp: string, signal?: AbortSignal) =>
+  getJson<CellTrend>(`/api/cells/${cell}/trend?grp=${q(grp)}`, signal)
+
+export const fetchCellSurvival = (grp: string, signal?: AbortSignal) =>
+  getJson<CellSurvival>(`/api/cells/survival?grp=${q(grp)}`, signal)
+
+export const fetchCellSurvivalDetail = (cell: string, signal?: AbortSignal) =>
+  getJson<CellSurvivalDetail>(`/api/cells/${cell}/survival`, signal)

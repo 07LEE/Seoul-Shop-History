@@ -102,3 +102,39 @@ def test_name_rule_examples(conn):
     assert first("싸다김밥 마포역점") == "분식"
     assert first("주주상회") == "기타"
     assert first("달인 핫바") == "기타"
+
+
+def test_survival_counts(conn):
+    bad, cohorts = conn.execute(text(
+        "SELECT count(*) FILTER (WHERE survived > opened OR opened = 0), count(*) FROM seoul_survival"
+    )).one()
+    assert cohorts > 0 and bad == 0
+
+
+def test_survival_only_for_followed_years(conn):
+    import os
+
+    years = int(os.environ["SURVIVAL_YEARS"])
+    last = conn.execute(text("SELECT max(year) FROM seoul_survival")).scalar_one()
+    assert last + years < conn.execute(text("SELECT extract(year FROM current_date)::int")).scalar_one() + 1
+
+
+def test_cell_survival_adds_up_to_located_seoul(conn):
+    # Each cell resolution splits the located businesses of Seoul, so the sums can't exceed the Seoul figures.
+    rows = conn.execute(text(
+        """
+        SELECT c.res, sum(c.opened), sum(c.survived), s.opened, s.survived
+        FROM cell_survival c JOIN seoul_survival s ON s.grp = c.grp AND s.year = c.year
+        WHERE c.grp = '전체' GROUP BY c.res, s.opened, s.survived, c.year
+        """
+    )).all()
+    assert rows and all(o <= so and v <= sv for _, o, v, so, sv in rows)
+    per_res = conn.execute(text("SELECT res, sum(opened) FROM cell_survival WHERE grp = '전체' GROUP BY res")).all()
+    assert len({n for _, n in per_res}) == 1
+
+
+def test_every_cell_has_a_name(conn):
+    unnamed = conn.execute(text(
+        "SELECT count(*) FROM (SELECT DISTINCT res, cell FROM cell_year) c LEFT JOIN cell_name n USING (res, cell) WHERE n.name IS NULL"
+    )).scalar_one()
+    assert unnamed == 0

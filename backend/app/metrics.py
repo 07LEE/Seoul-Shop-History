@@ -1,10 +1,13 @@
 """Aggregate businesses by district x business group x year into district_year, by H3 cell into cell_year,
-and by month for all of Seoul into seoul_month.
+by month for all of Seoul into seoul_month, and the survival of each opening year into seoul_survival and cell_survival.
 
 - District code 'SEOUL' is all of Seoul (including businesses outside districts) and is the baseline for district stages.
 - Business group '전체' (all) covers every business type except the '제외' (excluded) group.
 - A business whose license type only says 기타 is put into a group by keywords in its name
   (name_group_rules.csv, first match wins). Most names have no such keyword and stay in 기타.
+- Survival: of the businesses opened in a year, how many were still open :survival_years later. Only opening years
+  that have been followed that long are counted. Businesses closed within :survival_min_days (event booths and other
+  temporary licenses) and businesses closed in a bulk closing (whose closing date is the office's, not the shop's) are left out.
 - Openings and closings before the start year are put into the year before it (start_year - 1) so that
   the opening count of the start year comes out right.
 
@@ -26,6 +29,7 @@ log = logging.getLogger("metrics")
 GROUPS_CSV = Path(__file__).with_name("uptae_groups.csv")
 NAME_RULES_CSV = Path(__file__).with_name("name_group_rules.csv")
 OTHER = "기타"
+OUTSIDE = "서울 밖"
 SEOUL = "SEOUL"
 ALL = "전체"
 EXCLUDED = "제외"
@@ -69,6 +73,28 @@ DDL = [
     )
     """,
     "CREATE INDEX IF NOT EXISTS cell_year_year_idx ON cell_year (res, year, grp)",
+    # Name of each cell: the most common gu and dong of its businesses.
+    "CREATE TABLE IF NOT EXISTS cell_name (res smallint NOT NULL, cell text NOT NULL, name text NOT NULL, PRIMARY KEY (res, cell))",
+    """
+    CREATE TABLE IF NOT EXISTS seoul_survival (
+        grp text NOT NULL,
+        year int NOT NULL,
+        opened int NOT NULL,
+        survived int NOT NULL,
+        PRIMARY KEY (grp, year)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS cell_survival (
+        res smallint NOT NULL,
+        cell text NOT NULL,
+        grp text NOT NULL,
+        year int NOT NULL,
+        opened int NOT NULL,
+        survived int NOT NULL,
+        PRIMARY KEY (res, cell, grp, year)
+    )
+    """,
     # Monthly flow of all of Seoul. bulk_closed counts closings that a gu office processed in bulk on one day.
     """
     CREATE TABLE IF NOT EXISTS seoul_month (
@@ -96,6 +122,14 @@ BIZ_FILTER = f"""
     AND b.opened_on IS NOT NULL
     AND (b.closed_on IS NULL OR b.closed_on >= b.opened_on)
 """
+
+
+# Closing days on which a gu closed :bulk_close_min or more businesses at once.
+BULK = """bulk AS (
+        SELECT split_part(jibun_key, ' ', 2) AS gu, closed_on
+        FROM business WHERE closed_on IS NOT NULL
+        GROUP BY 1, 2 HAVING count(*) >= :bulk_close_min
+    )"""
 
 
 def aggregate(table: str, keys: str) -> str:
@@ -206,11 +240,7 @@ BUILD = [
     "DROP TABLE IF EXISTS biz_month",
     f"""
     CREATE TEMP TABLE biz_month AS
-    WITH bulk AS (
-        SELECT split_part(jibun_key, ' ', 2) AS gu, closed_on
-        FROM business WHERE closed_on IS NOT NULL
-        GROUP BY 1, 2 HAVING count(*) >= :bulk_close_min
-    )
+    WITH {BULK}
     SELECT u.grp,
            greatest(date_trunc('month', b.opened_on)::date, make_date(:start_year, 1, 1) - 1) AS om,
            CASE WHEN b.closed_on IS NOT NULL
@@ -243,6 +273,48 @@ BUILD = [
     SELECT grp, month, opened, closed, bulk_closed, open_end FROM t
     WHERE month >= make_date(:start_year, 1, 1) AND month <= current_date
     """,
+    "TRUNCATE cell_name",
+    """
+    INSERT INTO cell_name (res, cell, name)
+    SELECT c.res, c.cell, mode() WITHIN GROUP (ORDER BY split_part(b.jibun_key, ' ', 2) || ' ' || split_part(b.jibun_key, ' ', 3))
+    FROM business_cell c JOIN business b USING (business_id)
+    WHERE b.jibun_key IS NOT NULL
+    GROUP BY c.res, c.cell
+    """,
+    # Cells with no lot address hold only businesses geocoded outside Seoul (Jeju, Gyeonggi and so on).
+    f"""
+    INSERT INTO cell_name (res, cell, name)
+    SELECT DISTINCT res, cell, '{OUTSIDE}' FROM business_cell c
+    WHERE NOT EXISTS (SELECT 1 FROM cell_name n WHERE n.res = c.res AND n.cell = c.cell)
+    """,
+    "DROP TABLE IF EXISTS biz_survival",
+    f"""
+    CREATE TEMP TABLE biz_survival AS
+    WITH {BULK}
+    SELECT b.business_id, u.grp, extract(year FROM b.opened_on)::int AS year,
+           (b.closed_on IS NULL OR b.closed_on >= b.opened_on + make_interval(years => :survival_years)) AS survived
+    FROM business b
+    JOIN business_group g ON g.business_id = b.business_id
+    CROSS JOIN LATERAL (VALUES (g.grp), ('{ALL}')) AS u(grp)
+    LEFT JOIN bulk ON bulk.gu = split_part(b.jibun_key, ' ', 2) AND bulk.closed_on = b.closed_on
+    WHERE {BIZ_FILTER}
+      AND bulk.gu IS NULL
+      AND (b.closed_on IS NULL OR b.closed_on > b.opened_on + :survival_min_days)
+      AND b.opened_on >= make_date(:start_year, 1, 1)
+      AND make_date(extract(year FROM b.opened_on)::int + :survival_years, 12, 31) <= current_date
+    """,
+    "TRUNCATE seoul_survival",
+    """
+    INSERT INTO seoul_survival
+    SELECT grp, year, count(*), count(*) FILTER (WHERE survived) FROM biz_survival GROUP BY grp, year
+    """,
+    "TRUNCATE cell_survival",
+    """
+    INSERT INTO cell_survival
+    SELECT c.res, c.cell, s.grp, s.year, count(*), count(*) FILTER (WHERE s.survived)
+    FROM biz_survival s JOIN business_cell c USING (business_id)
+    GROUP BY c.res, c.cell, s.grp, s.year
+    """,
 ]
 
 
@@ -272,6 +344,8 @@ def build_metrics(conn: Connection, cfg: MetricSettings) -> None:
         "stage_min_open": cfg.stage_min_open,
         "stage_min_closed": cfg.stage_min_closed,
         "bulk_close_min": cfg.bulk_close_min,
+        "survival_years": cfg.survival_years,
+        "survival_min_days": cfg.survival_min_days,
     }
     for stmt in BUILD:
         conn.execute(text(stmt), params)
@@ -282,7 +356,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     with engine.connect() as conn:
         build_metrics(conn, MetricSettings())
-    log.info("District and cell metrics aggregated")
+    log.info("District, cell and survival metrics aggregated")
 
 
 if __name__ == "__main__":

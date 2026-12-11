@@ -5,8 +5,8 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
 
-from app.services import districts, region, shops
-from app.config import settings
+from app.services import cells, districts, region, shops, story
+from app.config import GridSettings, StorySettings, settings
 from app.db import engine
 from app.mcp_server import mcp
 from app.schema import create_tables
@@ -38,6 +38,12 @@ def config() -> dict[str, Any]:
         "map_style_url": settings.map_style_url,
         "flow_default_start_year": settings.flow_default_start_year,
         **districts.metric_options(),
+        "survival": {
+            "years": settings.survival_years,
+            "window_years": settings.survival_window_years,
+            "min_opened": settings.survival_min_opened,
+            "few_below": settings.survival_prior_min_opened,
+        },
     }
 
 
@@ -90,6 +96,55 @@ def district_trend(trdar_cd: str, year: int, grp: str = "전체") -> dict[str, A
 def district_shops(trdar_cd: str, at: date) -> dict[str, Any]:
     """Shops in the district that were open on the date `at`."""
     return districts.district_shops_at(trdar_cd, at)
+
+
+SURVIVAL = {
+    "years": settings.survival_years,
+    "window_years": settings.survival_window_years,
+    "prior_min_opened": settings.survival_prior_min_opened,
+}
+
+
+@app.get("/api/cells/metrics")
+def cell_metrics(res: int, year: int, grp: str = "전체") -> list[dict[str, Any]]:
+    """Per-cell metrics for one H3 resolution, `year` and business group `grp`, with each cell's name."""
+    return cells.cell_metrics(res, year, grp, settings.rate_min_base)
+
+
+@app.get("/api/cells/survival")
+def cell_survival(grp: str = "전체") -> dict[str, Any]:
+    """Share of businesses still open after SURVIVAL_YEARS, per cell of the coarsest resolution, for the recent opening years."""
+    res = min(GridSettings().resolutions)
+    return cells.cell_survival(res, grp, settings.survival_window_years, settings.survival_min_opened, settings.survival_prior_min_opened)
+
+
+@app.get("/api/cells/{cell}/trend")
+def cell_trend(cell: str, grp: str = "전체") -> dict[str, Any]:
+    result = cells.cell_trend(cell, grp)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Cell not found")
+    return result
+
+
+@app.get("/api/cells/{cell}/survival")
+def cell_survival_detail(cell: str) -> dict[str, Any]:
+    """Survival rate of each business group in one cell, next to the Seoul rate of the group."""
+    result = cells.cell_survival_detail(cell, settings.survival_window_years, settings.survival_min_opened, settings.survival_prior_min_opened)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Cell not found")
+    return result
+
+
+@app.get("/api/seoul/flow")
+def seoul_flow(grp: str = "전체") -> dict[str, Any]:
+    """Yearly and monthly openings and closings of all of Seoul, and the survival rate of each opening year."""
+    return cells.seoul_flow(grp)
+
+
+@app.get("/api/story")
+def story_numbers() -> dict[str, Any]:
+    """Every figure the story slides quote."""
+    return story.story(StorySettings(), GridSettings().resolutions, settings.flow_default_start_year, settings.rate_min_base, SURVIVAL)
 
 
 # Of the requests not matched by an API route, the MCP server takes /mcp.
