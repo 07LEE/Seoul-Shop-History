@@ -12,6 +12,23 @@ AREA_FILTER = "(jibun_addr ILIKE :pattern OR road_addr ILIKE :pattern)"
 
 PERIOD = text("SELECT min(opened_on), max(greatest(opened_on, closed_on)), count(*) FROM shop")
 
+DATA_INFO = text(
+    """
+    SELECT (SELECT (max(fetched_at) AT TIME ZONE :tz)::date FROM license_raw) AS fetched_on,
+           (SELECT max(greatest(opened_on, closed_on)) FROM shop) AS last_record,
+           (SELECT count(*) FROM shop) AS licenses,
+           count(*) AS businesses,
+           count(*) FILTER (WHERE geom IS NULL) AS unlocated
+    FROM business
+    """
+)
+
+
+def data_info(tz: str) -> dict[str, Any]:
+    """When the data was fetched, its latest date, and how many licenses and businesses it holds."""
+    with engine.connect() as conn:
+        return dict(conn.execute(DATA_INFO, {"tz": tz}).mappings().one())
+
 SHOPS_AT = text(
     """
     SELECT json_build_object(

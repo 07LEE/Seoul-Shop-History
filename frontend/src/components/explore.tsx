@@ -68,6 +68,8 @@ type Props = {
   zoom: number
   shop: ShopProps | null
   onTip: (t: Tip) => void
+  /** Where the data comes from, under the controls. */
+  source: ReactNode
   onBack: () => void
 }
 
@@ -246,6 +248,7 @@ export function Explore(p: Props) {
         <SearchBox districts={districts} withDistricts={!surv0} onCell={(h) => pickCell(h.cell, h.res)} onDistrict={pickDistrict} />
         <button className="text-muted-foreground ml-auto cursor-pointer text-[13px] underline underline-offset-[3px] sm:ml-0" onClick={p.onBack}>이야기로 돌아가기</button>
         <Legend low={surv0 ? '서울 평균보다 빨리 닫음' : '줄어듦'} high={surv0 ? '서울 평균보다 오래 버팀' : '늘어남'} />
+        {p.source}
         {!surv0 && grp !== ALL && (
           // Checked against the official store statistics: newer shops are more often licensed only as 기타,
           // so a group's recent count can fall short of the real one (카페, 양식, 분식 went the other way in 2021-2025).

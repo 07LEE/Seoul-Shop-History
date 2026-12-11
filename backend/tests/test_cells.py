@@ -118,3 +118,24 @@ def test_mcp_tools_registered():
 
     names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert {"find_cells", "cell_trend", "survival_ranking", "cell_survival", "seoul_overview"} <= names
+
+
+def test_next_collection_time():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.scheduler import next_run
+
+    tz = ZoneInfo("Asia/Seoul")
+    now = datetime(2026, 12, 11, 22, 30, tzinfo=tz)
+    assert next_run(None, now, 7, 4) == datetime(2026, 12, 12, 4, tzinfo=tz)
+    assert next_run(datetime(2026, 12, 10, 22, 48, tzinfo=tz), now, 7, 4) == datetime(2026, 12, 17, 4, tzinfo=tz)
+    # Overdue: the next 4 o'clock, not right away.
+    assert next_run(datetime(2026, 11, 1, 5, tzinfo=tz), now, 7, 4) == datetime(2026, 12, 12, 4, tzinfo=tz)
+
+
+def test_data_info():
+    from app.services import shops
+
+    d = shops.data_info("Asia/Seoul")
+    assert d["fetched_on"] and d["last_record"] and d["licenses"] >= d["businesses"] > d["unlocated"] >= 0

@@ -30,6 +30,14 @@ class CollectSettings(BaseSettings):
         return [s.strip() for s in self.license_services.split(",") if s.strip()]
 
 
+class ScheduleSettings(BaseSettings):
+    """When the collector container fetches and aggregates again."""
+
+    collect_every_days: int
+    collect_hour: int
+    collect_tz: str
+
+
 class MetricSettings(BaseSettings):
     metric_start_year: int
     stage_min_open: int

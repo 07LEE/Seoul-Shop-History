@@ -204,18 +204,14 @@ def refresh_service(conn: Connection, cfg: CollectSettings, service: str) -> Non
     conn.commit()
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Collect and refine license data")
-    parser.add_argument("--refresh-only", action="store_true", help="Skip fetching and only rebuild shop from license_raw")
-    args = parser.parse_args()
-
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+def run(refresh_only: bool = False) -> None:
+    """Fetch (unless refresh_only), refine, merge businesses, put them into cells and aggregate the metrics."""
     cfg = CollectSettings()
     with engine.connect() as conn:
         create_tables(conn)
         conn.commit()
         for service in cfg.services:
-            if args.refresh_only:
+            if refresh_only:
                 refresh_service(conn, cfg, service)
                 log.info("%s refined", service)
                 continue
@@ -227,6 +223,14 @@ def main() -> None:
         log.info("Businesses put into grid cells")
         build_metrics(conn, MetricSettings())
         log.info("District, cell and survival metrics aggregated")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Collect and refine license data")
+    parser.add_argument("--refresh-only", action="store_true", help="Skip fetching and only rebuild shop from license_raw")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    run(args.refresh_only)
 
 
 if __name__ == "__main__":

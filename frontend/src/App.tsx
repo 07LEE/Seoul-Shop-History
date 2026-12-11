@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Explore, type Metric, type Tip } from '@/components/explore'
 import { HexMap, type HexMapHandle, type HoverInfo, type Layer } from '@/components/hex-map'
+import { MethodPanel, SourceLine } from '@/components/method'
 import { Story } from '@/components/story'
 import { buildSlides } from '@/lib/slides'
 import { clearUrl, readExplore, type ExploreState } from '@/lib/url'
@@ -46,6 +47,8 @@ export default function App() {
   const [shop, setShop] = useState<ShopProps | null>(null)
   const [zoom, setZoom] = useState(0)
   const [tip, setTip] = useState<Tip>(null)
+  const [method, setMethod] = useState(false)
+  const closeMethod = useCallback(() => setMethod(false), [])
   const mapRef = useRef<HexMapHandle>(null)
   const mobile = useMedia(PHONE)
   // Read once: changing the pan limits would rebuild the map.
@@ -94,6 +97,7 @@ export default function App() {
       />
       {mode.name === 'story' ? (
         <Story slides={slides} mapRef={mapRef} ready={ready} mobile={mobile}
+          footer={<SourceLine data={config.data} onMethod={() => setMethod(true)} className="mt-4" />}
           onExplore={(metric, grp) => { setTip(null); setMode({ name: 'explore', metric, grp }) }} />
       ) : (
         <Explore
@@ -114,9 +118,11 @@ export default function App() {
           zoom={zoom}
           shop={shop}
           onTip={setTip}
+          source={<SourceLine data={config.data} onMethod={() => setMethod(true)} className="basis-full" />}
           onBack={() => { setTip(null); clearUrl(); setMode({ name: 'story' }) }}
         />
       )}
+      {method && <MethodPanel config={config} onClose={closeMethod} />}
       {tip && (
         <div className="pointer-events-none fixed z-10 rounded-lg bg-[#2b2a27]/90 px-2.5 py-1.5 text-xs whitespace-nowrap text-white"
           style={{ left: tip.x + 14, top: tip.y - 36 }}>{tip.content}</div>

@@ -36,6 +36,8 @@ export type AppConfig = {
   end_year: number
   groups: string[]
   survival: { years: number; window_years: number; min_opened: number; few_below: number }
+  data: { fetched_on: string; last_record: string; licenses: number; businesses: number; unlocated: number }
+  method: { succession_max_gap_days: number; survival_min_days: number; bulk_close_min: number; collect_every_days: number }
 }
 
 export type DistrictMetric = {

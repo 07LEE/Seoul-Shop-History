@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { PaddingOptions } from 'maplibre-gl'
 
 import type { HexMapHandle } from '@/components/hex-map'
@@ -16,9 +16,11 @@ type Props = {
   ready: boolean
   mobile: boolean
   onExplore: (metric: 'net' | 'surv', grp: string) => void
+  /** Under every slide: where the data comes from. */
+  footer: ReactNode
 }
 
-export function Story({ slides, mapRef, ready, mobile, onExplore }: Props) {
+export function Story({ slides, mapRef, ready, mobile, onExplore, footer }: Props) {
   const [i, setI] = useState(0)
   const [frameYear, setFrameYear] = useState<number | null>(null)
   const card = useRef<HTMLDivElement>(null)
@@ -97,6 +99,7 @@ export function Story({ slides, mapRef, ready, mobile, onExplore }: Props) {
             </button>
           )}
         </div>
+        {footer}
       </div>
 
       {slide.map.frames && frameYear !== null && (

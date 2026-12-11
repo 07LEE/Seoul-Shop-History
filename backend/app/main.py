@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app import cache
 from app.services import cells, districts, region, shops, story
-from app.config import GridSettings, StorySettings, settings
+from app.config import CollectSettings, GridSettings, MetricSettings, ScheduleSettings, StorySettings, settings
 from app.db import engine
 from app.mcp_server import mcp
 from app.schema import create_tables
@@ -64,6 +64,14 @@ def config() -> dict[str, Any]:
             "window_years": settings.survival_window_years,
             "min_opened": settings.survival_min_opened,
             "few_below": settings.survival_prior_min_opened,
+        },
+        "data": cache.memo("data_info", lambda: shops.data_info(ScheduleSettings().collect_tz)),
+        # Counting rules the "how we counted" panel explains.
+        "method": {
+            "succession_max_gap_days": CollectSettings().succession_max_gap_days,
+            "survival_min_days": MetricSettings().survival_min_days,
+            "bulk_close_min": MetricSettings().bulk_close_min,
+            "collect_every_days": ScheduleSettings().collect_every_days,
         },
     }
 
