@@ -3,6 +3,8 @@ and by month for all of Seoul into seoul_month.
 
 - District code 'SEOUL' is all of Seoul (including businesses outside districts) and is the baseline for district stages.
 - Business group '전체' (all) covers every business type except the '제외' (excluded) group.
+- A business whose license type only says 기타 is put into a group by keywords in its name
+  (name_group_rules.csv, first match wins). Most names have no such keyword and stay in 기타.
 - Openings and closings before the start year are put into the year before it (start_year - 1) so that
   the opening count of the start year comes out right.
 
@@ -22,6 +24,8 @@ from app.db import engine
 log = logging.getLogger("metrics")
 
 GROUPS_CSV = Path(__file__).with_name("uptae_groups.csv")
+NAME_RULES_CSV = Path(__file__).with_name("name_group_rules.csv")
+OTHER = "기타"
 SEOUL = "SEOUL"
 ALL = "전체"
 EXCLUDED = "제외"
@@ -41,6 +45,8 @@ METRIC_COLUMNS = """
 
 DDL = [
     "CREATE TABLE IF NOT EXISTS uptae_group (uptae text PRIMARY KEY, grp text NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS name_group_rule (priority int PRIMARY KEY, grp text NOT NULL, pattern text NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS business_group (business_id text PRIMARY KEY, grp text NOT NULL)",
     f"""
     CREATE TABLE IF NOT EXISTS district_year (
         trdar_cd text NOT NULL,
@@ -157,13 +163,22 @@ def assign_stage(table: str, where: str) -> str:
 
 
 BUILD = [
+    # Group of each business: from its license type, or from its name when the type only says 기타.
+    "TRUNCATE business_group",
+    f"""
+    INSERT INTO business_group (business_id, grp)
+    SELECT b.business_id, CASE WHEN g.grp = '{OTHER}' THEN coalesce(
+        (SELECT r.grp FROM name_group_rule r WHERE lower(coalesce(b.name, '')) ~ r.pattern ORDER BY r.priority LIMIT 1),
+        g.grp) ELSE g.grp END
+    FROM business b JOIN uptae_group g ON g.uptae = coalesce(b.uptae, '')
+    """,
     "DROP TABLE IF EXISTS biz_unit",
     # Put each business into four units: (district, group), (district, all), (Seoul, group), (Seoul, all).
     f"""
     CREATE TEMP TABLE biz_unit AS
     SELECT u.trdar_cd, u.grp, {BIZ_FIELDS}
     FROM business b
-    JOIN uptae_group g ON g.uptae = coalesce(b.uptae, '')
+    JOIN business_group g ON g.business_id = b.business_id
     CROSS JOIN LATERAL (VALUES
         (b.trdar_cd, g.grp), (b.trdar_cd, '{ALL}'), ('{SEOUL}', g.grp), ('{SEOUL}', '{ALL}')
     ) AS u(trdar_cd, grp)
@@ -179,7 +194,7 @@ BUILD = [
     SELECT c.res, c.cell, u.grp, {BIZ_FIELDS}
     FROM business b
     JOIN business_cell c USING (business_id)
-    JOIN uptae_group g ON g.uptae = coalesce(b.uptae, '')
+    JOIN business_group g ON g.business_id = b.business_id
     CROSS JOIN LATERAL (VALUES (g.grp), ('{ALL}')) AS u(grp)
     WHERE {BIZ_FILTER}
     """,
@@ -202,7 +217,7 @@ BUILD = [
                 THEN greatest(date_trunc('month', b.closed_on)::date, make_date(:start_year, 1, 1) - 1) END AS cm,
            bulk.gu IS NOT NULL AS bulk
     FROM business b
-    JOIN uptae_group g ON g.uptae = coalesce(b.uptae, '')
+    JOIN business_group g ON g.business_id = b.business_id
     CROSS JOIN LATERAL (VALUES (g.grp), ('{ALL}')) AS u(grp)
     LEFT JOIN bulk ON bulk.gu = split_part(b.jibun_key, ' ', 2) AND bulk.closed_on = b.closed_on
     WHERE {BIZ_FILTER}
@@ -236,6 +251,10 @@ def load_groups(conn: Connection) -> None:
         rows = list(csv.DictReader(f))
     conn.execute(text("TRUNCATE uptae_group"))
     conn.execute(text("INSERT INTO uptae_group (uptae, grp) VALUES (:uptae, :grp)"), rows)
+    with NAME_RULES_CSV.open(encoding="utf-8") as f:
+        rules = [{"priority": i, **r} for i, r in enumerate(csv.DictReader(f))]
+    conn.execute(text("TRUNCATE name_group_rule"))
+    conn.execute(text("INSERT INTO name_group_rule (priority, grp, pattern) VALUES (:priority, :grp, :pattern)"), rules)
     unmapped = conn.execute(
         text("SELECT DISTINCT coalesce(uptae, '') FROM business EXCEPT SELECT uptae FROM uptae_group")
     ).scalars().all()

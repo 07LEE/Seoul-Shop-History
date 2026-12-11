@@ -66,3 +66,39 @@ def test_months_add_up_to_years(conn):
 def test_bulk_closings_are_part_of_closings(conn):
     bad = conn.execute(text("SELECT count(*) FROM seoul_month WHERE bulk_closed > closed OR bulk_closed < 0")).scalar_one()
     assert bad == 0
+
+
+def test_every_business_has_one_group(conn):
+    missing, extra = conn.execute(text(
+        """
+        SELECT (SELECT count(*) FROM business b WHERE NOT EXISTS (SELECT 1 FROM business_group g WHERE g.business_id = b.business_id)),
+               (SELECT count(*) FROM business_group) - (SELECT count(*) FROM business)
+        """
+    )).one()
+    assert missing == 0 and extra == 0
+
+
+def test_name_rules_only_split_other(conn):
+    # Only businesses whose license type maps to 기타 may get a group from their name.
+    moved = conn.execute(text(
+        """
+        SELECT count(*) FROM business b
+        JOIN uptae_group u ON u.uptae = coalesce(b.uptae, '')
+        JOIN business_group g ON g.business_id = b.business_id
+        WHERE u.grp <> g.grp AND u.grp <> '기타'
+        """
+    )).scalar_one()
+    assert moved == 0
+
+
+def test_name_rule_examples(conn):
+    from app.metrics import NAME_RULES_CSV
+    import csv
+    import re
+
+    rules = [(r["grp"], re.compile(r["pattern"])) for r in csv.DictReader(NAME_RULES_CSV.open(encoding="utf-8"))]
+    first = lambda name: next((g for g, p in rules if p.search(name.lower())), "기타")  # noqa: E731
+    assert first("히도커피") == "카페"
+    assert first("싸다김밥 마포역점") == "분식"
+    assert first("주주상회") == "기타"
+    assert first("달인 핫바") == "기타"
