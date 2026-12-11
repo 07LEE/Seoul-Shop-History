@@ -198,7 +198,11 @@ export const HexMap = forwardRef<HexMapHandle, Props>(function HexMap(
       if (cam) m.easeTo({ ...cam, zoom: (cam.zoom ?? m.getZoom()) + zoomIn, padding: 0, duration })
     },
     flyTo(center, zoom, padding, duration) {
-      map.current?.flyTo({ center, zoom, padding, duration })
+      // MapLibre keeps a padding given to flyTo for good, which then fights the pan bounds and pushes Seoul to one side.
+      // An offset moves the target the same way for this flight only.
+      const { top = 0, bottom = 0, left = 0, right = 0 } = padding
+      const offset: [number, number] = [(left - right) / 2, (top - bottom) / 2]
+      map.current?.flyTo({ center, zoom, offset, padding: 0, duration })
     },
     points(points) {
       const src = map.current?.getSource('pts') as GeoJSONSource | undefined
