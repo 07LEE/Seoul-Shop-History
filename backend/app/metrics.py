@@ -23,6 +23,7 @@ from pathlib import Path
 
 from sqlalchemy import Connection, text
 
+from app.cache import bump
 from app.config import MetricSettings
 from app.db import engine
 
@@ -385,6 +386,7 @@ def build_metrics(conn: Connection, cfg: MetricSettings) -> None:
     }
     for stmt in BUILD:
         conn.execute(text(stmt), params)
+    bump(conn)
     conn.commit()
 
 

@@ -2,6 +2,8 @@ from sqlalchemy import Connection, text
 
 DDL = [
     "CREATE EXTENSION IF NOT EXISTS postgis",
+    # When data was last loaded or aggregated; API caches follow it (see app/cache.py).
+    "CREATE TABLE IF NOT EXISTS data_version (id smallint PRIMARY KEY, updated_at timestamptz NOT NULL)",
     """
     CREATE TABLE IF NOT EXISTS license_raw (
         service text NOT NULL,

@@ -98,6 +98,19 @@ def test_cell_search_api():
     assert cell_search(" ") == []
 
 
+def test_cache_follows_data_version(conn):
+    from app import cache
+
+    calls = []
+    build = lambda: calls.append(1) or len(calls)  # noqa: E731
+    assert cache.memo("t", build) == cache.memo("t", build) == 1
+    cache.bump(conn)
+    conn.commit()
+    assert cache.memo("t", build) == 2
+    tag = cache.etag(cache.version(), "/api/story?")
+    assert cache.matches(f"W/{tag}", tag) and cache.matches(f'"x", {tag}', tag) and not cache.matches(None, tag)
+
+
 def test_mcp_tools_registered():
     import asyncio
 

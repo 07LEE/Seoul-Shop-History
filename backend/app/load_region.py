@@ -10,6 +10,7 @@ import logging
 
 from sqlalchemy import text
 
+from app.cache import bump
 from app.config import RegionSettings
 from app.db import engine
 from app.schema import create_tables
@@ -52,6 +53,7 @@ def main() -> None:
         create_tables(conn)
         conn.execute(text("TRUNCATE region"))
         conn.execute(INSERT, rows)
+        bump(conn)
         conn.commit()
     log.info("Loaded %d administrative dongs", len(rows))
 

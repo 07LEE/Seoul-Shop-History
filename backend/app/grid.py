@@ -11,6 +11,7 @@ import logging
 import h3
 from sqlalchemy import Connection, text
 
+from app.cache import bump
 from app.config import GridSettings
 from app.db import engine
 
@@ -30,6 +31,7 @@ def assign_cells(conn: Connection, cfg: GridSettings) -> int:
             copy.write_row((business_id, finest, cell))
             for res in coarser:
                 copy.write_row((business_id, res, h3.cell_to_parent(cell, res)))
+    bump(conn)
     conn.commit()
     return len(rows)
 

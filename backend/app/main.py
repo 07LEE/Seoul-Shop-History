@@ -2,9 +2,11 @@ from contextlib import asynccontextmanager
 from datetime import date
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import text
 
+from app import cache
 from app.services import cells, districts, region, shops, story
 from app.config import GridSettings, StorySettings, settings
 from app.db import engine
@@ -23,6 +25,25 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="골목 흥망사", lifespan=lifespan)
+
+# Not tied to the loaded data.
+UNCACHED = {"/api/health"}
+
+
+@app.middleware("http")
+async def revalidate(request: Request, call_next):
+    """Data API answers change only when data is reloaded: answer 304 to a browser that already has this version."""
+    path = request.url.path
+    if request.method != "GET" or not path.startswith("/api/") or path in UNCACHED:
+        return await call_next(request)
+    tag = cache.etag(await run_in_threadpool(cache.version), f"{path}?{request.url.query}")
+    headers = {"ETag": tag, "Cache-Control": "no-cache"}
+    if cache.matches(request.headers.get("if-none-match"), tag):
+        return Response(status_code=304, headers=headers)
+    response = await call_next(request)
+    if response.status_code == 200:
+        response.headers.update(headers)
+    return response
 
 
 @app.get("/api/health")
@@ -56,7 +77,7 @@ def place_history(key: str) -> list[dict[str, Any]]:
 @app.get("/api/region/geo")
 def region_geo() -> dict[str, Any]:
     """Seoul outline, a mask covering everything outside Seoul, gu boundaries and the map pan bounds."""
-    geo = region.region_geo(settings.district_simplify_tolerance, settings.map_bounds_padding)
+    geo = cache.memo("region_geo", lambda: region.region_geo(settings.district_simplify_tolerance, settings.map_bounds_padding))
     if geo is None:
         raise HTTPException(status_code=404, detail="Administrative boundaries are not loaded")
     return geo
@@ -65,7 +86,7 @@ def region_geo() -> dict[str, Any]:
 @app.get("/api/districts/geo")
 def district_geo() -> dict[str, Any]:
     """District boundaries as GeoJSON. The feature id is the numeric district code, so the map can recolor via feature-state."""
-    return districts.district_geo(settings.district_simplify_tolerance)
+    return cache.memo("district_geo", lambda: districts.district_geo(settings.district_simplify_tolerance))
 
 
 @app.get("/api/districts/metrics")
@@ -142,7 +163,7 @@ def seoul_flow(grp: str = "전체") -> dict[str, Any]:
 @app.get("/api/story")
 def story_numbers() -> dict[str, Any]:
     """Every figure the story slides quote."""
-    return story.story(StorySettings(), GridSettings().resolutions, settings.flow_default_start_year, settings.rate_min_base, SURVIVAL)
+    return cache.memo("story", lambda: story.story(StorySettings(), GridSettings().resolutions, settings.flow_default_start_year, settings.rate_min_base, SURVIVAL))
 
 
 # Of the requests not matched by an API route, the MCP server takes /mcp.
