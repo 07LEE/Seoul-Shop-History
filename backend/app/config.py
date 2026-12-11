@@ -66,6 +66,8 @@ class StorySettings(BaseSettings):
     story_next_years: int
     story_next_count: int
     story_space_min_gain: int
+    story_covid_from: int
+    story_covid_to: int
 
 
 class RegionSettings(BaseSettings):

@@ -77,21 +77,6 @@ export type GroupShift = {
   seoul_share_now_pct: number | null
 }
 
-export type RankedDistrict = { trdar_cd: string; name: string; gu: string; value: number }
-
-export type DistrictRanking = { top: RankedDistrict[]; bottom: RankedDistrict[] }
-
-type RankingResponse = { metric: string; top: Record<string, string | number>[]; bottom: Record<string, string | number>[] }
-
-export async function fetchDistrictRanking(year: number, grp: string, metric: string, limit: number, signal?: AbortSignal) {
-  const q = `year=${year}&grp=${encodeURIComponent(grp)}&metric=${metric}&limit=${limit}`
-  const res = await getJson<RankingResponse>(`/api/districts/ranking?${q}`, signal)
-  const pick = (r: Record<string, string | number>): RankedDistrict => ({
-    trdar_cd: String(r.trdar_cd), name: String(r.name), gu: String(r.gu), value: Number(r[res.metric]),
-  })
-  return { top: res.top.map(pick), bottom: res.bottom.map(pick) } satisfies DistrictRanking
-}
-
 export const fetchConfig = () => getJson<AppConfig>('/api/config')
 
 export type RegionGeo = {
@@ -124,7 +109,7 @@ export type StoryData = {
   year: number
   coarse_res: number
   fine_res: number
-  decline: { net: number; grow_from: number; first_down: number; series: [number, number][]; cells: Pair[] }
+  decline: { net: number; grow_from: number; first_down: number; covid: [number, number]; series: [number, number][]; cells: Pair[] }
   spotlight: { name: string; center: LngLat; recent_years: number; recent_net: number; start: number; end: number; frames: Record<string, Pair[]> }
   growth: { group: string; start: number; count_start: number; count_end: number; series: [number, number][]; top: [string, number][]; cells: Pair[] }
   space: {

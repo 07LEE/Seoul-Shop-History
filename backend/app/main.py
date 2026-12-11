@@ -74,15 +74,6 @@ def district_metrics(year: int, grp: str = "전체") -> list[dict[str, Any]]:
     return districts.district_metrics(year, grp, settings.rate_min_base)
 
 
-@app.get("/api/districts/ranking")
-def district_ranking(year: int, metric: str, grp: str = "전체", limit: int = 5) -> dict[str, Any]:
-    """Districts with the highest and lowest `metric` in `year`, with the same small-district rule as the map."""
-    try:
-        return districts.district_ranking(year, grp, metric, limit, settings.rate_min_base)
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
-
-
 @app.get("/api/districts/{trdar_cd}/trend")
 def district_trend(trdar_cd: str, year: int, grp: str = "전체") -> dict[str, Any]:
     """Yearly metrics of one district, Seoul-wide values for the same years, and the group mix in `year` versus some years earlier."""

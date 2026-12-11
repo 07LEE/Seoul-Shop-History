@@ -32,14 +32,15 @@ export function buildSlides(d: StoryData): Slide[] {
   const s = d.spotlight, g = d.growth, sp = d.space, sv = d.survival, p = d.place, nx = d.next
 
   // 1. Decline. Mention the covid years only when Seoul still grew in them.
-  const covid = [2020, 2021].every((y) => (net.get(y) ?? 0) > 0)
+  const [covidFrom, covidTo] = d.decline.covid
+  const covid = Array.from({ length: covidTo - covidFrom + 1 }, (_, i) => covidFrom + i).every((y) => (net.get(y) ?? 0) > 0)
   const decline: Slide = {
     title: '서울 음식점이 줄기 시작했다',
     big: signed(d.decline.net),
     unit: `${year}년 개업 − 폐업 (곳)`,
     text: `${d.decline.grow_from}년부터 ${d.decline.first_down - d.decline.grow_from}년 동안 해마다 늘던 서울 음식점이 ${d.decline.first_down}년부터 문 닫는 곳이 더 많아졌다.` +
-      (covid ? ` 코로나가 한창이던 2020~21년에도 늘었고, 줄기 시작한 건 그 ${d.decline.first_down - 2021}년 뒤다.` : ''),
-    chart: <BarChart series={d.decline.series} marks={[2020, d.decline.first_down]} />,
+      (covid ? ` 코로나가 한창이던 ${covidFrom}~${String(covidTo).slice(2)}년에도 늘었고, 줄기 시작한 건 그 ${d.decline.first_down - covidTo}년 뒤다.` : ''),
+    chart: <BarChart series={d.decline.series} marks={[covidFrom, d.decline.first_down]} />,
     map: { layer: `r${coarse}`, pairs: d.decline.cells },
   }
 

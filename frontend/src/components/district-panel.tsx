@@ -5,7 +5,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { fetchDistrictTrend, type DistrictTrend } from '@/lib/api'
-import { STAGE_COLORS } from '@/lib/metrics'
+
+const STAGE_COLORS: Record<string, string> = {
+  다이나믹: '#e8590c',
+  상권확장: '#2f9e44',
+  상권축소: '#1c7ed6',
+  정체: '#868e96',
+}
 
 type Props = {
   trdarCd: string

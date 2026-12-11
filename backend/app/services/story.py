@@ -155,6 +155,7 @@ def story(cfg: StorySettings, resolutions: list[int], start_year: int, rate_min_
         "fine_res": fine,
         "decline": {
             "net": by_year[year]["net"], "grow_from": grow_from, "first_down": first_down,
+            "covid": [cfg.story_covid_from, cfg.story_covid_to],
             "series": [[r["year"], r["net"]] for r in seoul if r["year"] <= year],
             "cells": [[r["cell"], r["net"]] for r in decline],
         },
