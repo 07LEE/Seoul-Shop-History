@@ -31,7 +31,8 @@ DDL = [
     """,
     # Lot address without floor or building name ("city gu dong lot"). Key for grouping shops at the same spot.
     "ALTER TABLE shop ADD COLUMN IF NOT EXISTS jibun_key text",
-    "CREATE INDEX IF NOT EXISTS shop_geom_idx ON shop USING gist (geom)",
+    # Nothing searches shops by location (businesses carry the location used for districts and cells).
+    "DROP INDEX IF EXISTS shop_geom_idx",
     "CREATE INDEX IF NOT EXISTS shop_jibun_key_idx ON shop (jibun_key)",
     "CREATE INDEX IF NOT EXISTS shop_period_idx ON shop (opened_on, closed_on)",
     # Id that merges relicenses after an owner change into one business: the first shop's "service:mgtno".

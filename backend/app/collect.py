@@ -64,6 +64,11 @@ REFRESH_SHOP = text(
         opened_on = EXCLUDED.opened_on, closed_on = EXCLUDED.closed_on,
         jibun_addr = EXCLUDED.jibun_addr, jibun_key = EXCLUDED.jibun_key, road_addr = EXCLUDED.road_addr,
         area = EXCLUDED.area, geom = EXCLUDED.geom
+    -- An update writes a new row version, so rows that did not change are left alone and the table does not bloat.
+    WHERE (shop.name, shop.uptae, shop.status, shop.opened_on, shop.closed_on, shop.jibun_addr, shop.jibun_key,
+           shop.road_addr, shop.area, shop.geom)
+          IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.uptae, EXCLUDED.status, EXCLUDED.opened_on, EXCLUDED.closed_on,
+           EXCLUDED.jibun_addr, EXCLUDED.jibun_key, EXCLUDED.road_addr, EXCLUDED.area, EXCLUDED.geom)
     """
 )
 
@@ -107,15 +112,19 @@ def collect_service(conn: Connection, cfg: CollectSettings, service: str) -> int
     return saved
 
 
-# Commercial district containing the business location. Where districts overlap, pick the smaller (more specific) one.
-ASSIGN_DISTRICT = """
-    UPDATE business b SET trdar_cd = (
-        SELECT d.trdar_cd FROM district d
-        WHERE ST_Contains(d.geom, b.geom)
-        ORDER BY d.area_m2 NULLS LAST
-        LIMIT 1
-    )
-    WHERE b.geom IS NOT NULL
+# Commercial district containing a business location. Where districts overlap, pick the smaller (more specific) one.
+DISTRICT_OF = """(
+    SELECT d.trdar_cd FROM district d
+    WHERE ST_Contains(d.geom, {geom})
+    ORDER BY d.area_m2 NULLS LAST
+    LIMIT 1
+)"""
+
+# After districts are reloaded. Only businesses whose district changed are rewritten.
+ASSIGN_DISTRICT = f"""
+    UPDATE business b SET trdar_cd = n.trdar_cd
+    FROM (SELECT business_id, {DISTRICT_OF.format(geom="geom")} AS trdar_cd FROM business WHERE geom IS NOT NULL) n
+    WHERE b.business_id = n.business_id AND b.trdar_cd IS DISTINCT FROM n.trdar_cd
 """
 
 # At the same lot with the same business type, the next shop got its license right after the previous one closed (within :gap days)
@@ -125,7 +134,6 @@ ASSIGN_DISTRICT = """
 # Each shop links to at most one predecessor and one successor (closest date first).
 # Shops whose links form a cycle with no starting point stay unmerged, each as its own business.
 LINK_SUCCESSION = [
-    "UPDATE shop SET business_id = service || ':' || mgtno",
     "DROP TABLE IF EXISTS succession_edge",
     """
     CREATE TEMP TABLE succession_edge AS
@@ -157,24 +165,31 @@ LINK_SUCCESSION = [
         FROM chain c JOIN succession_edge e ON e.pred = c.id
         WHERE c.depth < 100
     )
-    UPDATE shop SET business_id = chain.root
-    FROM chain WHERE shop.service || ':' || shop.mgtno = chain.id
+    -- A shop no chain reaches (in a cycle) is its own business. Only shops whose business changed are rewritten.
+    UPDATE shop SET business_id = n.business_id
+    FROM (
+        SELECT s.service, s.mgtno, coalesce(c.root, s.service || ':' || s.mgtno) AS business_id
+        FROM shop s LEFT JOIN chain c ON c.id = s.service || ':' || s.mgtno
+    ) n
+    WHERE shop.service = n.service AND shop.mgtno = n.mgtno AND shop.business_id IS DISTINCT FROM n.business_id
     """,
     "TRUNCATE business",
-    """
-    INSERT INTO business (business_id, name, uptae, opened_on, closed_on, jibun_key, geom, shops)
-    SELECT business_id,
-           (array_agg(name ORDER BY opened_on DESC))[1],
-           (array_agg(uptae ORDER BY opened_on DESC))[1],
-           min(opened_on),
-           CASE WHEN bool_or(closed_on IS NULL) THEN NULL ELSE max(closed_on) END,
-           (array_agg(jibun_key ORDER BY opened_on DESC))[1],
-           (array_agg(geom ORDER BY opened_on DESC) FILTER (WHERE geom IS NOT NULL))[1],
-           count(*)
-    FROM shop
-    GROUP BY business_id
+    f"""
+    INSERT INTO business (business_id, name, uptae, opened_on, closed_on, jibun_key, geom, shops, trdar_cd)
+    SELECT m.*, {DISTRICT_OF.format(geom="m.geom")}
+    FROM (
+        SELECT business_id,
+               (array_agg(name ORDER BY opened_on DESC))[1] AS name,
+               (array_agg(uptae ORDER BY opened_on DESC))[1] AS uptae,
+               min(opened_on) AS opened_on,
+               CASE WHEN bool_or(closed_on IS NULL) THEN NULL ELSE max(closed_on) END AS closed_on,
+               (array_agg(jibun_key ORDER BY opened_on DESC))[1] AS jibun_key,
+               (array_agg(geom ORDER BY opened_on DESC) FILTER (WHERE geom IS NOT NULL))[1] AS geom,
+               count(*) AS shops
+        FROM shop
+        GROUP BY business_id
+    ) m
     """,
-    ASSIGN_DISTRICT,
 ]
 
 
