@@ -274,6 +274,14 @@ function CellDetail({ cell, grp, year, onClose }: { cell: string; grp: string; y
           </div>
         ))}
       </div>
+      {row?.lots != null && row.lot_businesses != null && (
+        // Lots holding shops: growth comes from new lots (spreading) or more shops per lot (stacking).
+        <p className="text-muted-foreground mt-2 text-xs">
+          가게 있는 번지 {num(row.lots)}곳
+          {trend.years[i - RECENT_YEARS]?.lots != null && ` (${RECENT_YEARS}년 전 ${num(trend.years[i - RECENT_YEARS].lots!)}곳)`}
+          {' · '}<span className="whitespace-nowrap">번지당 {(row.lot_businesses / row.lots).toFixed(1)}곳</span>
+        </p>
+      )}
       <SignedArea values={trend.years.map((r) => r.net)} at={i} />
     </div>
   )

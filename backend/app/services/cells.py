@@ -19,8 +19,10 @@ CELL_METRICS = text(
 
 CELL_TREND = text(
     """
-    SELECT year, open_end, net, close_rate FROM cell_year
-    WHERE res = :res AND cell = :cell AND grp = :grp ORDER BY year
+    SELECT y.year, y.open_end, y.net, y.close_rate,
+           CASE WHEN y.grp = '전체' THEN l.lots END AS lots, CASE WHEN y.grp = '전체' THEN l.businesses END AS lot_businesses
+    FROM cell_year y LEFT JOIN cell_lots l USING (res, cell, year)
+    WHERE y.res = :res AND y.cell = :cell AND y.grp = :grp ORDER BY y.year
     """
 )
 

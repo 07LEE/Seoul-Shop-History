@@ -44,6 +44,19 @@ STEADY_GROWTH = text(
     """
 )
 
+SEOUL_LOTS = text("SELECT year, lots, businesses FROM seoul_lots WHERE year BETWEEN :start AND :end ORDER BY year")
+
+# Cells whose businesses grew by at least :min_gain, with the lots holding them at both ends.
+CELL_SPACE = text(
+    """
+    SELECT a.cell, n.name, coalesce(b.lots, 0) AS l0, a.lots AS l1, coalesce(b.businesses, 0) AS b0, a.businesses AS b1
+    FROM cell_lots a
+    LEFT JOIN cell_lots b ON b.res = a.res AND b.cell = a.cell AND b.year = :start
+    JOIN cell_name n ON n.res = a.res AND n.cell = a.cell
+    WHERE a.res = :res AND a.year = :end AND a.businesses - coalesce(b.businesses, 0) >= :min_gain
+    """
+)
+
 SPOTLIGHT_CELL = text(
     """
     SELECT cell FROM cell_name n JOIN cell_year y USING (res, cell)
@@ -58,6 +71,18 @@ SPOTLIGHT_FRAMES = text(
     WHERE res = :res AND grp = :grp AND year BETWEEN :start AND :end AND cell = ANY(:cells)
     """
 )
+
+
+def new_lot_share(l0: int, l1: int, b0: int, b1: int) -> float:
+    """Share of the growth in businesses that came from more lots rather than more businesses per lot.
+
+    The new lots are counted at the old businesses per lot (one where there were none); the rest of the growth went
+    into lots that already had shops. Clamped to 0..1.
+    """
+    if b1 <= b0:
+        return 0.0
+    spread = (l1 - l0) * (b0 / l0 if l0 else 1)
+    return min(1.0, max(0.0, spread / (b1 - b0)))
 
 
 def story(cfg: StorySettings, resolutions: list[int], start_year: int, rate_min_base: int, survival: dict[str, int]) -> dict[str, Any]:
@@ -105,6 +130,14 @@ def story(cfg: StorySettings, resolutions: list[int], start_year: int, rate_min_
             {"grp": ALL, "start": start_year},
         ).all()
 
+        # 3b. Room for the new businesses: more lots (spreading into alleys) or more per lot (stacking in buildings).
+        lots = conn.execute(SEOUL_LOTS, {"start": cfg.story_growth_from, "end": year}).all()
+        space = []
+        for r in conn.execute(CELL_SPACE, {"res": coarse, "start": cfg.story_growth_from, "end": year, "min_gain": cfg.story_space_min_gain}).mappings():
+            gain = r["b1"] - r["b0"]
+            spread = round(gain * new_lot_share(r["l0"], r["l1"], r["b0"], r["b1"]))
+            space.append({"cell": r["cell"], "name": r["name"], "spread": spread, "stack": gain - spread})
+
         # 6. Cells that kept growing while Seoul shrank.
         steady = conn.execute(
             STEADY_GROWTH, {"res": fine, "grp": ALL, "start": year - cfg.story_next_years + 1, "end": year, "limit": cfg.story_next_count}
@@ -136,6 +169,15 @@ def story(cfg: StorySettings, resolutions: list[int], start_year: int, rate_min_
             "series": [[y, r["open_end"]] for y, r in sorted(focus.items()) if cfg.story_growth_from <= y <= year],
             "top": [[r["name"], r["gain"]] for r in growth[:4]],
             "cells": [[r["cell"], r["gain"]] for r in growth],
+        },
+        "space": {
+            "start": lots[0][0], "end": lots[-1][0],
+            "lots_start": lots[0][1], "lots_end": lots[-1][1], "biz_start": lots[0][2], "biz_end": lots[-1][2],
+            "share": new_lot_share(lots[0][1], lots[-1][1], lots[0][2], lots[-1][2]),
+            "series": [[y, b / n] for y, n, b in lots],
+            "spread": max(space, key=lambda c: c["spread"]) if space else None,
+            "stack": max(space, key=lambda c: c["stack"]) if space else None,
+            "cells": [[c["cell"], c["spread"] - c["stack"]] for c in space],
         },
         "survival": {
             "years": survival["years"], "series": [[y, r] for y, r in rates],

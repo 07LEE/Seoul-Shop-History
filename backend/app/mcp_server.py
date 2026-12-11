@@ -156,7 +156,9 @@ def find_cells(query: str, res: int | None = None, limit: int = 20) -> list[dict
 
 @mcp.tool()
 def cell_trend(cell: str, group: str = "전체") -> dict[str, Any]:
-    """Yearly businesses open at year end, net change and close rate of one cell.
+    """Yearly businesses open at year end, net change and close rate of one cell. For group '전체' also the lots
+    (jibun addresses) holding open businesses and the businesses on them: more lots means shops spread into new
+    buildings and alleys, more businesses per lot means they stacked into the same buildings.
 
     cell: H3 index, or a dong name when one coarse cell carries it (otherwise candidates are returned).
     """
@@ -193,7 +195,8 @@ def cell_survival(cell: str) -> dict[str, Any]:
 @mcp.tool()
 def seoul_overview() -> dict[str, Any]:
     """The figures behind the story screen: Seoul's turn to decline, a neighborhood that spread and cooled,
-    the growth of one group, 3-year survival by opening year, how survival differs by place, and cells that kept growing.
+    the growth of one group, where the new businesses found room (new lots versus more per lot; share is the part
+    from new lots), 3-year survival by opening year, how survival differs by place, and cells that kept growing.
     Cell lists are [h3 index, value] pairs.
     """
     return story.story(StorySettings(), GridSettings().resolutions, settings.flow_default_start_year, settings.rate_min_base,

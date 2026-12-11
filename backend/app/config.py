@@ -64,6 +64,7 @@ class StorySettings(BaseSettings):
     story_close_ratio: float
     story_next_years: int
     story_next_count: int
+    story_space_min_gain: int
 
 
 class RegionSettings(BaseSettings):

@@ -52,6 +52,24 @@ def test_story_matches_seoul_metrics(settings, conn, last_year):
     assert s["decline"]["series"][0][0] == settings.flow_default_start_year
     assert s["place"]["low"]["rate"] <= s["place"]["p10"] <= s["place"]["p90"] <= s["place"]["high"]["rate"]
     assert all(c["net"] > 0 for c in s["next"]["cells"])
+    lots = conn.execute(text("SELECT lots FROM seoul_lots WHERE year = :y"), {"y": last_year}).scalar_one()
+    assert s["space"]["lots_end"] == lots and 0 <= s["space"]["share"] <= 1
+    assert s["space"]["spread"]["spread"] >= s["space"]["stack"]["spread"]
+
+
+def test_new_lot_share():
+    assert story.new_lot_share(100, 200, 100, 200) == 1.0
+    assert story.new_lot_share(100, 100, 100, 200) == 0.0
+    assert abs(story.new_lot_share(100, 150, 100, 250) - 1 / 3) < 1e-9
+    assert story.new_lot_share(100, 90, 100, 80) == 0.0
+    assert story.new_lot_share(0, 10, 0, 50) == 0.2
+
+
+def test_cell_trend_lots_only_for_all(conn, last_year):
+    cell = conn.execute(text("SELECT cell FROM cell_lots WHERE year = :y ORDER BY businesses DESC LIMIT 1"), {"y": last_year}).scalar_one()
+    every = {r["year"]: r for r in cells.cell_trend(cell, "전체")["years"]}
+    assert every[last_year]["lots"] and every[last_year]["lot_businesses"] >= every[last_year]["lots"]
+    assert all(r["lots"] is None for r in cells.cell_trend(cell, "카페")["years"])
 
 
 def test_find_and_resolve_cells():

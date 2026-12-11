@@ -127,6 +127,10 @@ export type StoryData = {
   decline: { net: number; grow_from: number; first_down: number; series: [number, number][]; cells: Pair[] }
   spotlight: { name: string; center: LngLat; recent_years: number; recent_net: number; start: number; end: number; frames: Record<string, Pair[]> }
   growth: { group: string; start: number; count_start: number; count_end: number; series: [number, number][]; top: [string, number][]; cells: Pair[] }
+  space: {
+    start: number; end: number; lots_start: number; lots_end: number; biz_start: number; biz_end: number; share: number
+    series: [number, number][]; spread: SpaceCell | null; stack: SpaceCell | null; cells: Pair[]
+  }
   survival: {
     years: number; series: [number, number][]; latest: [number, number]; best: [number, number]
     close_rate: number; close_ratio: number; cells: Pair[]
@@ -138,9 +142,13 @@ export type StoryData = {
   next: { start: number; end: number; cells: { cell: string; name: string; net: number; center: LngLat }[] }
 }
 
+export type SpaceCell = { cell: string; name: string; spread: number; stack: number }
+
 export type CellMetric = { cell: string; name: string; open_start: number; open_end: number; net: number; close_rate: number | null }
 
-export type CellTrend = { cell: string; res: number; name: string; group: string; years: { year: number; open_end: number; net: number; close_rate: number | null }[] }
+export type CellTrend = { cell: string; res: number; name: string; group: string; years: {
+  year: number; open_end: number; net: number; close_rate: number | null; lots: number | null; lot_businesses: number | null
+}[] }
 
 export type CellSurvival = {
   group: string; start: number; end: number; seoul_rate: number | null; prior: number | null

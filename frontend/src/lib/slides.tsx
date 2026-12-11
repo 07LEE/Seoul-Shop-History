@@ -29,7 +29,7 @@ export const edge = (res: number) => Math.round(getHexagonEdgeLengthAvg(res, UNI
 export function buildSlides(d: StoryData): Slide[] {
   const { year, coarse_res: coarse, fine_res: fine } = d
   const net = new Map(d.decline.series)
-  const s = d.spotlight, g = d.growth, sv = d.survival, p = d.place, nx = d.next
+  const s = d.spotlight, g = d.growth, sp = d.space, sv = d.survival, p = d.place, nx = d.next
 
   // 1. Decline. Mention the covid years only when Seoul still grew in them.
   const covid = [2020, 2021].every((y) => (net.get(y) ?? 0) > 0)
@@ -65,6 +65,20 @@ export function buildSlides(d: StoryData): Slide[] {
     map: { layer: `r${coarse}`, pairs: g.cells },
   }
 
+  // 3b. Where the new businesses found room: new lots (alleys, new buildings) or more per lot (stacking).
+  const perLot = (b: number, l: number) => (b / l).toFixed(2)
+  const space: Slide = {
+    title: '자리는 그대로인데 어떻게 늘었나',
+    big: `${perLot(sp.biz_end, sp.lots_end)}곳`,
+    unit: `${sp.end}년 가게 있는 번지 하나에 든 가게 (${sp.start}년 ${perLot(sp.biz_start, sp.lots_start)}곳)`,
+    text: `${sp.start}년 이후 가게 있는 번지는 ${num(sp.lots_start)}곳에서 ${num(sp.lots_end)}곳으로, 가게는 ${num(sp.biz_start)}곳에서 ${num(sp.biz_end)}곳으로 늘었다. ` +
+      `늘어난 가게의 약 ${pct(sp.share)}는 가게가 없던 번지에, 나머지는 이미 가게가 있던 건물에 들어섰다.` +
+      (sp.spread && sp.stack ? ` 새 골목으로 가장 많이 번진 곳은 ${dong(sp.spread.name)}, 건물 안으로 가장 많이 쌓인 곳은 ${dong(sp.stack.name)}.` : '') +
+      ` 주황은 새 번지로, 파랑은 있던 건물로 더 많이 늘어난 동네다.`,
+    chart: <LineChart series={sp.series} color={rgb(UP)} format={(v) => v.toFixed(2)} />,
+    map: { layer: `r${coarse}`, pairs: sp.cells },
+  }
+
   // 4. Newer businesses close sooner.
   const survival: Slide = {
     title: sv.latest[1] < sv.best[1] ? '새 가게는 더 빨리 닫는다' : '새 가게도 오래 버틴다',
@@ -98,5 +112,5 @@ export function buildSlides(d: StoryData): Slide[] {
     map: { layer: `r${fine}`, pairs: nx.cells.map((c) => [c.cell, c.net]), points: nx.cells.map((c) => ({ name: dong(c.name), center: c.center })) },
   }
 
-  return [decline, spotlight, growth, survival, place, next]
+  return [decline, spotlight, growth, space, survival, place, next]
 }

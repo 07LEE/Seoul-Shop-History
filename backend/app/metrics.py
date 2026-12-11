@@ -1,10 +1,12 @@
 """Aggregate businesses by district x business group x year into district_year, by H3 cell into cell_year,
-by month for all of Seoul into seoul_month, and the survival of each opening year into seoul_survival and cell_survival.
+by month for all of Seoul into seoul_month, the lots holding open businesses into seoul_lots and cell_lots, and the survival of each opening year into seoul_survival and cell_survival.
 
 - District code 'SEOUL' is all of Seoul (including businesses outside districts) and is the baseline for district stages.
 - Business group '전체' (all) covers every business type except the '제외' (excluded) group.
 - A business whose license type only says 기타 is put into a group by keywords in its name
   (name_group_rules.csv, first match wins). Most names have no such keyword and stay in 기타.
+- Lots: how many lots (jibun_key) hold at least one open business at year end. Growth in businesses splits into
+  new lots taking shops (spreading along alleys) and more businesses per lot (stacking in large buildings).
 - Survival: of the businesses opened in a year, how many were still open :survival_years later. Only opening years
   that have been followed that long are counted. Businesses closed within :survival_min_days (event booths and other
   temporary licenses) and businesses closed in a bulk closing (whose closing date is the office's, not the shop's) are left out.
@@ -93,6 +95,17 @@ DDL = [
         opened int NOT NULL,
         survived int NOT NULL,
         PRIMARY KEY (res, cell, grp, year)
+    )
+    """,
+    "CREATE TABLE IF NOT EXISTS seoul_lots (year int PRIMARY KEY, lots int NOT NULL, businesses int NOT NULL)",
+    """
+    CREATE TABLE IF NOT EXISTS cell_lots (
+        res smallint NOT NULL,
+        cell text NOT NULL,
+        year int NOT NULL,
+        lots int NOT NULL,
+        businesses int NOT NULL,
+        PRIMARY KEY (res, cell, year)
     )
     """,
     # Monthly flow of all of Seoul. bulk_closed counts closings that a gu office processed in bulk on one day.
@@ -272,6 +285,29 @@ BUILD = [
     )
     SELECT grp, month, opened, closed, bulk_closed, open_end FROM t
     WHERE month >= make_date(:start_year, 1, 1) AND month <= current_date
+    """,
+    "DROP TABLE IF EXISTS biz_lot",
+    f"""
+    CREATE TEMP TABLE biz_lot AS
+    SELECT b.business_id, b.jibun_key, extract(year FROM b.opened_on)::int AS oy, extract(year FROM b.closed_on)::int AS cy
+    FROM business b JOIN business_group g ON g.business_id = b.business_id
+    WHERE {BIZ_FILTER} AND b.jibun_key IS NOT NULL
+    """,
+    "TRUNCATE seoul_lots",
+    """
+    INSERT INTO seoul_lots
+    SELECT y, count(DISTINCT b.jibun_key), count(*)
+    FROM biz_lot b JOIN generate_series(CAST(:start_year AS int), CAST(:end_year AS int)) AS y ON b.oy <= y AND (b.cy IS NULL OR b.cy > y)
+    GROUP BY y
+    """,
+    "TRUNCATE cell_lots",
+    """
+    INSERT INTO cell_lots
+    SELECT c.res, c.cell, y, count(DISTINCT b.jibun_key), count(*)
+    FROM biz_lot b
+    JOIN business_cell c USING (business_id)
+    JOIN generate_series(CAST(:start_year AS int), CAST(:end_year AS int)) AS y ON b.oy <= y AND (b.cy IS NULL OR b.cy > y)
+    GROUP BY c.res, c.cell, y
     """,
     "TRUNCATE cell_name",
     """
