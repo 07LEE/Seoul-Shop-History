@@ -128,3 +128,23 @@
     @apply font-sans;
     }
 }
+/* Map screens: floating frosted cards, and the two colors for growth and decline. */
+:root {
+  --up: rgb(200, 112, 58);
+  --down: rgb(74, 118, 168);
+}
+.glass {
+  z-index: 2;
+  background: rgba(250, 249, 246, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.07);
+}
+/* Above the explore timeline. */
+.maplibregl-map .maplibregl-ctrl-bottom-right { bottom: 104px; }
+.maplibregl-ctrl-group { border-radius: 10px !important; }
+@media (max-width: 640px) {
+  /* Phones zoom with two fingers. */
+  .maplibregl-map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { display: none; }
+}
