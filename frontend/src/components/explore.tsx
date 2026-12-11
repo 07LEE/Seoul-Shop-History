@@ -32,6 +32,7 @@ type Unit = 'grid' | 'district'
 type Selected = { layer: Layer; key: string }
 export type Tip = { x: number; y: number; content: ReactNode } | null
 
+const ALL = '전체'
 const PLAY_MS = 1100
 // Above this zoom the finer cells are shown.
 const FINE_ZOOM = 12.3
@@ -187,7 +188,7 @@ export function Explore(p: Props) {
 
   return (
     <>
-      <div className="glass animate-in fade-in absolute inset-x-2.5 top-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-2 px-2.5 py-2 text-[13px] sm:inset-x-auto sm:top-[18px] sm:left-[18px] sm:flex-nowrap sm:gap-3 sm:px-3 sm:py-2.5">
+      <div className="glass animate-in fade-in absolute inset-x-2.5 top-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-2 px-2.5 py-2 text-[13px] sm:inset-x-auto sm:top-[18px] sm:left-[18px] sm:max-w-[700px] sm:gap-3 sm:px-3 sm:py-2.5">
         {surv0 && surv
           ? <span className="text-[15px]">{surv.start}~{surv.end}년 개업</span>
           : <span className="min-w-[54px] text-[22px] font-light tabular-nums sm:min-w-16 sm:text-[26px]">{year}</span>}
@@ -198,6 +199,13 @@ export function Explore(p: Props) {
           {p.groups.map((g) => <option key={g}>{g}</option>)}
         </select>
         <button className="text-muted-foreground ml-auto cursor-pointer text-[13px] underline underline-offset-[3px] sm:ml-0" onClick={p.onBack}>이야기로 돌아가기</button>
+        {!surv0 && grp !== ALL && (
+          // Checked against the official store statistics: newer shops are more often licensed only as 기타,
+          // so a group's recent count can fall short of the real one (카페, 양식, 분식 went the other way in 2021-2025).
+          <p className="text-muted-foreground basis-full text-[11.5px] leading-snug">
+            업종별 수는 방향만 참고하세요. 업종을 기타로 신고한 가게가 늘고 있어 최근 몇 년 흐름이 실제보다 낮게 나올 수 있습니다.
+          </p>
+        )}
       </div>
 
       {!surv0 && flow && (

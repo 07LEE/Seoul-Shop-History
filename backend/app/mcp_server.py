@@ -22,7 +22,12 @@ mcp = MCPServer(
         "District tools work on Seoul commercial district areas (상권) and business groups such as 카페, 한식, 주점; "
         "'전체' means all groups. Use find_districts first when a district name may be ambiguous. "
         "Cell tools work on H3 hexagon cells, which also cover businesses outside official districts; "
-        "a cell is named after the gu and dong most of its businesses are in."
+        "a cell is named after the gu and dong most of its businesses are in. "
+        "Counts by business group are approximate: more new shops are licensed only as 기타, and those whose names "
+        "give no hint stay in 기타, so a group's recent trend can read lower than it is (checked against Seoul's official "
+        "store statistics, 2021-2025: 카페, 양식, 분식 differed in direction). Treat group trends as a rough direction "
+        "and Seoul-wide totals ('전체') as the reliable figure. Closing dates are when a closure was processed, and shops "
+        "that closed without reporting are cleared by gu offices years later, so recent survival rates read slightly high."
     ),
 )
 
