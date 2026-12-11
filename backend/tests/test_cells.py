@@ -52,3 +52,30 @@ def test_story_matches_seoul_metrics(settings, conn, last_year):
     assert s["decline"]["series"][0][0] == settings.flow_default_start_year
     assert s["place"]["low"]["rate"] <= s["place"]["p10"] <= s["place"]["p90"] <= s["place"]["high"]["rate"]
     assert all(c["net"] > 0 for c in s["next"]["cells"])
+
+
+def test_find_and_resolve_cells():
+    found = cells.find_cells("연남동", None, 20)
+    assert found and all("연남동" in r["name"] for r in found)
+    res = min(GridSettings().resolutions)
+    assert cells.resolve_cell(found[0]["cell"], res) == {"cell": found[0]["cell"]}
+    assert "candidates" in cells.resolve_cell("동", res)
+
+
+def test_survival_ranking_matches_map(settings):
+    res = min(GridSettings().resolutions)
+    args = (settings.survival_window_years, settings.survival_min_opened, settings.survival_prior_min_opened)
+    ranking = cells.survival_ranking(res, "카페", None, 5, *args)
+    on_map = sorted(cells.cell_survival(res, "카페", *args)["cells"], key=lambda c: c["rate"])
+    assert [c["cell"] for c in ranking["shortest"]] == [c["cell"] for c in on_map[:5]]
+    in_area = cells.survival_ranking(res, "카페", "마포구", 50, *args)
+    assert all("마포구" in c["name"] for c in in_area["longest"])
+
+
+def test_mcp_tools_registered():
+    import asyncio
+
+    from app.mcp_server import mcp
+
+    names = {t.name for t in asyncio.run(mcp.list_tools())}
+    assert {"find_cells", "cell_trend", "survival_ranking", "cell_survival", "seoul_overview"} <= names

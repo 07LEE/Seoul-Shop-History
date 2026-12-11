@@ -156,3 +156,50 @@ def cell_survival_detail(cell: str, window_years: int, min_opened: int, prior_mi
                        "seoul_rate": rate, "few": r["opened"] < prior_min_opened})
     groups.sort(key=lambda g: (g["group"] != ALL, -g["opened"]))
     return {"cell": cell, "res": res, "name": name, "start": start, "end": end, "groups": groups}
+
+
+FIND_CELLS = text(
+    """
+    SELECT n.res, n.cell, n.name, y.open_end
+    FROM cell_name n JOIN cell_year y USING (res, cell)
+    WHERE (n.cell = :q OR n.name LIKE :like) AND (CAST(:res AS int) IS NULL OR n.res = :res)
+      AND y.grp = :grp AND y.year = (SELECT max(year) - 1 FROM cell_year)
+    ORDER BY n.res, y.open_end DESC LIMIT :limit
+    """
+)
+
+
+def find_cells(query: str, res: int | None, limit: int) -> list[dict[str, Any]]:
+    """Cells by H3 index or by gu/dong name (partial match), busiest first, with businesses open at the end of the last full year."""
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(FIND_CELLS, {"q": query, "like": f"%{query}%", "res": res, "grp": ALL, "limit": limit}).mappings()]
+
+
+def resolve_cell(query: str, res: int) -> dict[str, Any]:
+    """{"cell": h3 index} for an index or a name with one cell at `res`, else {"candidates": [...]}."""
+    rows = find_cells(query, None, 50)
+    exact = [r for r in rows if r["cell"] == query]
+    if exact:
+        return {"cell": query}
+    at_res = [r for r in rows if r["res"] == res]
+    if len(at_res) == 1:
+        return {"cell": at_res[0]["cell"]}
+    return {"candidates": at_res or rows}
+
+
+def survival_ranking(res: int, grp: str, area: str | None, limit: int, window_years: int, min_opened: int,
+                     prior_min_opened: int) -> dict[str, Any]:
+    """Cells where `grp` lasted longest and shortest, optionally within cells whose name contains `area`."""
+    result = cell_survival(res, grp, window_years, min_opened, prior_min_opened)
+    cells = [c for c in result["cells"] if area is None or area in (c["name"] or "")]
+    cells.sort(key=lambda c: c["rate"])
+    pick = lambda c: {**c, "rate": round(c["rate"], 4)}  # noqa: E731
+    return {
+        "group": grp, "opened_from": result["start"], "opened_to": result["end"],
+        "seoul_rate": result["seoul_rate"] and round(result["seoul_rate"], 4),
+        "cells_compared": len(cells),
+        "note": f"Rates of cells with few businesses are pulled toward the Seoul rate (prior weight {result['prior'] and round(result['prior'])}"
+                f" businesses). Cells with under {min_opened} openings are left out.",
+        "longest": [pick(c) for c in cells[::-1][:limit]],
+        "shortest": [pick(c) for c in cells[:limit]],
+    }

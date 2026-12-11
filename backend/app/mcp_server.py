@@ -9,8 +9,8 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from app.services import districts, shops
-from app.config import settings
+from app.services import cells, districts, shops, story
+from app.config import GridSettings, StorySettings, settings
 
 mcp = MCPServer(
     name="seoul-shop-history",
@@ -20,7 +20,9 @@ mcp = MCPServer(
         "Neighborhoods are matched by the dong name in the address, such as '연남동' or '성수동2가'. "
         "Closures are often reported later than they happen, so recent closing counts may be low. "
         "District tools work on Seoul commercial district areas (상권) and business groups such as 카페, 한식, 주점; "
-        "'전체' means all groups. Use find_districts first when a district name may be ambiguous."
+        "'전체' means all groups. Use find_districts first when a district name may be ambiguous. "
+        "Cell tools work on H3 hexagon cells, which also cover businesses outside official districts; "
+        "a cell is named after the gu and dong most of its businesses are in."
     ),
 )
 
@@ -127,6 +129,71 @@ def uptae_shift(district: str, start_year: int | None = None, end_year: int | No
     Leave the years empty for the last ten full years.
     """
     return districts.uptae_shift(district, start_year, end_year, settings.mix_compare_years)
+
+
+
+def _coarse() -> int:
+    return min(GridSettings().resolutions)
+
+
+def _survival_args() -> tuple[int, int, int]:
+    return settings.survival_window_years, settings.survival_min_opened, settings.survival_prior_min_opened
+
+
+@mcp.tool()
+def find_cells(query: str, res: int | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    """Find H3 cells by H3 index or gu/dong name (partial match), busiest first.
+
+    Resolutions in use: the coarser one is about 530 m per side, the finer one about 200 m. query examples: '연남동', '마포구'.
+    """
+    return cells.find_cells(query, res, limit)
+
+
+@mcp.tool()
+def cell_trend(cell: str, group: str = "전체") -> dict[str, Any]:
+    """Yearly businesses open at year end, net change and close rate of one cell.
+
+    cell: H3 index, or a dong name when one coarse cell carries it (otherwise candidates are returned).
+    """
+    found = cells.resolve_cell(cell, _coarse())
+    if "cell" not in found:
+        return {"error": f"no single cell matches '{cell}'", **found}
+    return cells.cell_trend(found["cell"], group) or {"error": "cell not found"}
+
+
+@mcp.tool()
+def survival_ranking(group: str = "전체", area: str | None = None, limit: int = 10) -> dict[str, Any]:
+    """Where businesses of a group last longest and shortest: the share still open after SURVIVAL_YEARS (3) years,
+    per coarse cell, for businesses opened in the last ten followed years. This is what the survival map shows.
+
+    area: limit to cells whose name contains it, such as '마포구' or '성수동'.
+    Temporary licenses (closed within a month) and bulk closings by gu offices are left out.
+    """
+    return cells.survival_ranking(_coarse(), group, area, limit, *_survival_args())
+
+
+@mcp.tool()
+def cell_survival(cell: str) -> dict[str, Any]:
+    """3-year survival of each business group in one coarse cell, next to the Seoul rate of that group.
+    Use it to answer "how long does a 카페 last if opened here".
+
+    cell: H3 index or a dong name (see find_cells).
+    """
+    found = cells.resolve_cell(cell, _coarse())
+    if "cell" not in found:
+        return {"error": f"no single cell matches '{cell}'", **found}
+    return cells.cell_survival_detail(found["cell"], *_survival_args()) or {"error": "cell not found"}
+
+
+@mcp.tool()
+def seoul_overview() -> dict[str, Any]:
+    """The figures behind the story screen: Seoul's turn to decline, a neighborhood that spread and cooled,
+    the growth of one group, 3-year survival by opening year, how survival differs by place, and cells that kept growing.
+    Cell lists are [h3 index, value] pairs.
+    """
+    return story.story(StorySettings(), GridSettings().resolutions, settings.flow_default_start_year, settings.rate_min_base,
+                       {"years": settings.survival_years, "window_years": settings.survival_window_years,
+                        "prior_min_opened": settings.survival_prior_min_opened})
 
 
 if __name__ == "__main__":
