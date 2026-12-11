@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { cellToBoundary } from 'h3-js'
+import { cellToBoundary, cellToLatLng } from 'h3-js'
 import { Pause, Play, X } from 'lucide-react'
 
 import { DistrictPanel } from '@/components/district-panel'
-import type { HexMapHandle, HoverInfo, Layer } from '@/components/hex-map'
+import type { HexMapHandle, HoverInfo } from '@/components/hex-map'
 import { MonthTimeline, SignedArea } from '@/components/mini-charts'
+import { SearchBox } from '@/components/search-box'
 import { SpotHistory } from '@/components/spot-history'
 import { edge } from '@/lib/slides'
 import {
@@ -25,11 +26,10 @@ import {
   type ShopCollection,
   type ShopProps,
 } from '@/lib/api'
-import { num, pct, signed } from '@/lib/format'
+import { DOWN, UP, num, pct, rgb, signed } from '@/lib/format'
+import { writeExplore, type ExploreState, type Metric, type Selected, type Unit } from '@/lib/url'
 
-export type Metric = 'net' | 'surv'
-type Unit = 'grid' | 'district'
-type Selected = { layer: Layer; key: string }
+export type { Metric }
 export type Tip = { x: number; y: number; content: ReactNode } | null
 
 const ALL = '전체'
@@ -37,6 +37,18 @@ const PLAY_MS = 1100
 // Above this zoom the finer cells are shown.
 const FINE_ZOOM = 12.3
 const RECENT_YEARS = 10
+// Zoom when jumping to a searched cell (below FINE_ZOOM so its own cell layer shows) or district.
+const CELL_ZOOM = 12
+const DISTRICT_ZOOM = 14
+
+type District = DistrictCollection['features'][number]
+
+/** Middle of a district's bounding box. */
+function districtCenter(d: District): [number, number] {
+  const pts = (d.geometry.type === 'Polygon' ? [d.geometry.coordinates] : d.geometry.coordinates).flat(2)
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
+  return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
+}
 
 type Props = {
   mapRef: RefObject<HexMapHandle | null>
@@ -50,7 +62,7 @@ type Props = {
   survivalYears: number
   survivalFewBelow: number
   districts: DistrictCollection
-  init: { metric: Metric; grp: string }
+  init: Pick<ExploreState, 'metric' | 'grp'> & Partial<ExploreState>
   hover: HoverInfo | null
   click: (Selected & { n: number }) | null
   zoom: number
@@ -75,11 +87,11 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
 export function Explore(p: Props) {
   const { mapRef, ready, mobile, coarse, fine, districts } = p
   const [metric, setMetric] = useState<Metric>(p.init.metric)
-  const [unit, setUnit] = useState<Unit>('grid')
+  const [unit, setUnit] = useState<Unit>(p.init.unit ?? 'grid')
   const [grp, setGrp] = useState(p.init.grp)
-  const [year, setYear] = useState(p.lastYear)
+  const [year, setYear] = useState(p.init.year ?? p.lastYear)
   const [playing, setPlaying] = useState(false)
-  const [selected, setSelected] = useState<Selected | null>(null)
+  const [selected, setSelected] = useState<Selected | null>(p.init.sel ?? null)
   const [flow, setFlow] = useState<SeoulFlow | null>(null)
   const [cellRows, setCellRows] = useState<CellMetric[]>([])
   const [distRows, setDistRows] = useState<DistrictMetric[]>([])
@@ -89,12 +101,33 @@ export function Explore(p: Props) {
   const [error, setError] = useState<string | null>(null)
   const res = p.zoom >= FINE_ZOOM ? fine : coarse
 
-  // Seoul in view once, when the screen opens.
+  // Keep the picked place clear of the detail panel: below the map on a phone (up to 60% of the height), right on a wide screen.
+  const pad = mobile ? { top: 130, bottom: Math.round(innerHeight * 0.6), left: 10, right: 10 } : { top: 90, bottom: 110, left: 30, right: 300 }
+  const flyToCell = (cell: string) => { const [lat, lng] = cellToLatLng(cell); mapRef.current?.flyTo([lng, lat], CELL_ZOOM, pad, 900) }
+  const flyToDistrict = (d: District) => mapRef.current?.flyTo(districtCenter(d), DISTRICT_ZOOM, pad, 900)
+
+  // When the screen opens: the shared selection, or else all of Seoul, in view.
+  const initSel = useRef(p.init.sel)
   useEffect(() => {
     if (!ready) return
     mapRef.current?.points([])
-    mapRef.current?.fitSeoul(mobile ? { top: 110, bottom: 96, left: 10, right: 10 } : { top: 70, bottom: 110, left: 30, right: 30 }, mobile ? 0.45 : 0, 1000)
-  }, [ready, mobile, mapRef])
+    const sel = initSel.current
+    const dist = sel?.layer === 'dist' ? districts.features.find((f) => f.properties.trdar_cd === sel.key) : undefined
+    if (dist) flyToDistrict(dist)
+    else if (sel && sel.layer !== 'dist') flyToCell(sel.key)
+    else mapRef.current?.fitSeoul(mobile ? { top: 110, bottom: 96, left: 10, right: 10 } : { top: 70, bottom: 110, left: 30, right: 30 }, mobile ? 0.45 : 0, 1000)
+    // Only when the map gets ready: later picks move the map themselves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, mobile, mapRef, districts])
+
+  useEffect(() => writeExplore({ metric, unit, grp, year, sel: selected }), [metric, unit, grp, year, selected])
+
+  // Escape closes the open detail.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !(e.target instanceof HTMLInputElement) && setSelected(null)
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -151,11 +184,11 @@ export function Explore(p: Props) {
 
   useEffect(() => {
     const m = mapRef.current
-    if (!m) return
+    if (!ready || !m) return
     if (!selected) return m.select(null)
     if (selected.layer === 'dist') m.select(districts.features.find((f) => f.properties.trdar_cd === selected.key)?.geometry ?? null)
     else m.select({ type: 'Polygon', coordinates: [cellToBoundary(selected.key, true)] })
-  }, [selected, districts, mapRef])
+  }, [ready, selected, districts, mapRef])
 
   const shopsAt = `${year}-12-31`
   useEffect(() => {
@@ -185,6 +218,18 @@ export function Explore(p: Props) {
 
   const pickMetric = (v: Metric) => { setMetric(v); setPlaying(false); setSelected(null) }
   const surv0 = metric === 'surv'
+  const pickCell = (cell: string, cellRes: number) => {
+    if (!surv0) setUnit('grid')
+    setSelected({ layer: `r${cellRes}`, key: cell })
+    setShowShops(false)
+    flyToCell(cell)
+  }
+  const pickDistrict = (d: District) => {
+    setUnit('district')
+    setSelected({ layer: 'dist', key: d.properties.trdar_cd })
+    setShowShops(false)
+    flyToDistrict(d)
+  }
 
   return (
     <>
@@ -198,7 +243,9 @@ export function Explore(p: Props) {
           className="rounded-[9px] bg-black/5 px-2.5 py-1.5 text-[13px]">
           {p.groups.map((g) => <option key={g}>{g}</option>)}
         </select>
+        <SearchBox districts={districts} withDistricts={!surv0} onCell={(h) => pickCell(h.cell, h.res)} onDistrict={pickDistrict} />
         <button className="text-muted-foreground ml-auto cursor-pointer text-[13px] underline underline-offset-[3px] sm:ml-0" onClick={p.onBack}>이야기로 돌아가기</button>
+        <Legend low={surv0 ? '서울 평균보다 빨리 닫음' : '줄어듦'} high={surv0 ? '서울 평균보다 오래 버팀' : '늘어남'} />
         {!surv0 && grp !== ALL && (
           // Checked against the official store statistics: newer shops are more often licensed only as 기타,
           // so a group's recent count can fall short of the real one (카페, 양식, 분식 went the other way in 2021-2025).
@@ -236,6 +283,16 @@ export function Explore(p: Props) {
       )}
       {error && <p className="glass text-destructive absolute bottom-24 left-1/2 -translate-x-1/2 px-3 py-2 text-sm">불러오기 실패: {error}</p>}
     </>
+  )
+}
+
+function Legend({ low, high }: { low: string; high: string }) {
+  return (
+    <div className="text-muted-foreground flex basis-full items-center gap-2 text-[11.5px]" aria-label={`색: 파랑은 ${low}, 주황은 ${high}`}>
+      <span>{low}</span>
+      <i className="h-2 w-24 rounded-full" style={{ background: `linear-gradient(90deg, ${rgb(DOWN)}, #e7e4dd, ${rgb(UP)})` }} />
+      <span>{high}</span>
+    </div>
   )
 }
 

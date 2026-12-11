@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     survival_window_years: int
     survival_min_opened: int
     survival_prior_min_opened: int
+    search_limit: int
 
 
 class CollectSettings(BaseSettings):

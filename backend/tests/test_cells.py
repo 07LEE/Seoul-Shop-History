@@ -90,6 +90,14 @@ def test_survival_ranking_matches_map(settings):
     assert all("마포구" in c["name"] for c in in_area["longest"])
 
 
+def test_cell_search_api():
+    from app.main import cell_search
+
+    hits = cell_search("연남")
+    assert hits and all("연남" in h["name"] and h["res"] == min(GridSettings().resolutions) for h in hits)
+    assert cell_search(" ") == []
+
+
 def test_mcp_tools_registered():
     import asyncio
 

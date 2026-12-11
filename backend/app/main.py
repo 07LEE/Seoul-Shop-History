@@ -118,6 +118,13 @@ def cell_survival(grp: str = "전체") -> dict[str, Any]:
     return cells.cell_survival(res, grp, settings.survival_window_years, settings.survival_min_opened, settings.survival_prior_min_opened)
 
 
+@app.get("/api/cells/search")
+def cell_search(q: str) -> list[dict[str, Any]]:
+    """Cells of the coarsest resolution whose gu/dong name contains `q`, busiest first."""
+    q = q.strip()
+    return cells.find_cells(q, min(GridSettings().resolutions), settings.search_limit) if q else []
+
+
 @app.get("/api/cells/{cell}/trend")
 def cell_trend(cell: str, grp: str = "전체") -> dict[str, Any]:
     result = cells.cell_trend(cell, grp)

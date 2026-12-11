@@ -4,6 +4,7 @@ import { Explore, type Metric, type Tip } from '@/components/explore'
 import { HexMap, type HexMapHandle, type HoverInfo, type Layer } from '@/components/hex-map'
 import { Story } from '@/components/story'
 import { buildSlides } from '@/lib/slides'
+import { clearUrl, readExplore, type ExploreState } from '@/lib/url'
 import {
   fetchCellMetrics,
   fetchConfig,
@@ -39,7 +40,7 @@ export default function App() {
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
-  const [mode, setMode] = useState<{ name: 'story' } | { name: 'explore'; metric: Metric; grp: string }>({ name: 'story' })
+  const [mode, setMode] = useState<{ name: 'story' } | ({ name: 'explore'; metric: Metric; grp: string } & Partial<ExploreState>)>({ name: 'story' })
   const [hover, setHover] = useState<HoverInfo | null>(null)
   const [click, setClick] = useState<{ layer: Layer; key: string; n: number } | null>(null)
   const [shop, setShop] = useState<ShopProps | null>(null)
@@ -57,6 +58,8 @@ export default function App() {
         const lists = await Promise.all(resolutions.map((r) => fetchCellMetrics(r, story.year, '전체')))
         const cells = Object.fromEntries(resolutions.map((r, i) => [r, lists[i].map((c) => c.cell)]))
         setData({ config, region, districts, story, cells })
+        const shared = readExplore(config.groups, config.flow_default_start_year, story.year)
+        if (shared) setMode({ name: 'explore', ...shared })
       })
       .catch((e: Error) => setError(e.message))
   }, [])
@@ -111,7 +114,7 @@ export default function App() {
           zoom={zoom}
           shop={shop}
           onTip={setTip}
-          onBack={() => { setTip(null); setMode({ name: 'story' }) }}
+          onBack={() => { setTip(null); clearUrl(); setMode({ name: 'story' }) }}
         />
       )}
       {tip && (

@@ -176,6 +176,10 @@ export const fetchSeoulFlow = (grp: string, signal?: AbortSignal) => getJson<Seo
 export const fetchCellMetrics = (res: number, year: number, grp: string, signal?: AbortSignal) =>
   getJson<CellMetric[]>(`/api/cells/metrics?res=${res}&year=${year}&grp=${q(grp)}`, signal)
 
+export type CellHit = { res: number; cell: string; name: string; open_end: number }
+
+export const fetchCellSearch = (text: string, signal?: AbortSignal) => getJson<CellHit[]>(`/api/cells/search?q=${q(text)}`, signal)
+
 export const fetchCellTrend = (cell: string, grp: string, signal?: AbortSignal) =>
   getJson<CellTrend>(`/api/cells/${cell}/trend?grp=${q(grp)}`, signal)
 
